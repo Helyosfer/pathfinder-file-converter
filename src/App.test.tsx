@@ -6,6 +6,7 @@ import type { CompressResult, FileInfo, JobResult, Settings } from './lib/ipc';
 
 const mocks = vi.hoisted(() => ({
   inspect: vi.fn(),
+  thumbnail: vi.fn(),
   convert: vi.fn(),
   compress: vi.fn(),
   cancel: vi.fn(),
@@ -81,6 +82,7 @@ const configured = (over: Partial<Settings> = {}): Settings => ({
   advanced: false,
   keepMetadata: false,
   hideCategoryTabs: false,
+  thumbnails: false,
   hwVideo: 'auto',
   profiles: [],
   activeProfile: null,
@@ -570,4 +572,35 @@ it('clears only finished items in the visible category', async () => {
   await user.click(screen.getByRole('tab', { name: /^All/ }));
   expect(screen.getByText('a.png')).toBeInTheDocument();
   expect(screen.queryByText('v.mp4')).toBeNull();
+});
+
+it('loads only visible visual thumbnails on request and restores format badges', async () => {
+  const user = await open();
+  await addFiles(user, ['/poster.png', '/clip.mp4', '/sound.flac']);
+  expect(mocks.thumbnail).not.toHaveBeenCalled();
+  let show!: () => void;
+  const callbacks: (() => void)[] = [];
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
+      show = () => cb([{ isIntersecting: true }]);
+      callbacks.push(show);
+    }
+    observe() {}
+    disconnect() {}
+  });
+  try {
+    mocks.thumbnail.mockResolvedValue(new Uint8Array([255,216,255,217]).buffer);
+    await user.click(screen.getByRole('button', {name:'Settings'}));
+    await user.click(screen.getByRole('switch', {name:'Show thumbnails'}));
+    await user.keyboard('{Escape}');
+    expect(mocks.thumbnail).not.toHaveBeenCalled();
+    await act(async () => callbacks.forEach(f => f()));
+    await vi.waitFor(() => expect(mocks.thumbnail).toHaveBeenCalledTimes(2));
+    expect(mocks.thumbnail.mock.calls.map(c => c[0])).toEqual(['/poster.png','/clip.mp4']);
+    await user.click(screen.getByRole('button', {name:'Settings'}));
+    await user.click(screen.getByRole('switch', {name:'Show thumbnails'}));
+    await user.keyboard('{Escape}');
+    expect(screen.getByText('PNG')).toBeInTheDocument();
+    expect(document.querySelector('li img')).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
 });

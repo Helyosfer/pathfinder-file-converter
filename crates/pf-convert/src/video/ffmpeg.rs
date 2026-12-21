@@ -372,6 +372,93 @@ where
     it.into_iter().map(|s| s.as_ref().to_os_string()).collect()
 }
 
+/// Tek kareyi ayrı süreçte üretir. Diskte önizleme ya da kullanıcı metadata'sı tutulmaz.
+pub fn thumbnail(path: &Path) -> Option<Vec<u8>> {
+    use pf_core::Format::*;
+    if !path.is_file() {
+        return None;
+    }
+    let demux = match pf_core::detect(path).ok()?.format {
+        Mp4 | Mov | Avif | Heic => "mov",
+        Mkv | Webm => "matroska",
+        Avi => "avi",
+        Gif => "gif",
+        Png => "png_pipe",
+        Jpeg => "jpeg_pipe",
+        Webp => "webp_pipe",
+        Bmp => "bmp_pipe",
+        Tiff => "tiff_pipe",
+        _ => return None,
+    };
+    let mut cmd = Command::new(locate().ok()?);
+    cmd.args(base_args())
+        .args([
+            "-protocol_whitelist",
+            "file",
+            "-max_alloc",
+            "134217728",
+            "-threads",
+            "1",
+            "-max_pixels",
+            "33554432",
+            "-f",
+            demux,
+            "-i",
+        ])
+        .arg(file_arg(path).ok()?)
+        .args([
+            "-an",
+            "-sn",
+            "-dn",
+            "-frames:v",
+            "1",
+            "-filter_threads",
+            "1",
+            "-vf",
+            "scale=96:64:force_original_aspect_ratio=increase,crop=96:64,setsar=1",
+            "-threads",
+            "1",
+            "-map_metadata",
+            "-1",
+            "-c:v",
+            "mjpeg",
+            "-f",
+            "image2pipe",
+            "pipe:1",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    die_with_parent(&mut cmd);
+    let mut guard = KillOnDrop(Some(cmd.spawn().ok()?));
+    let child = guard.0.as_mut()?;
+    let mut pipe = child.stdout.take()?.take(32769);
+    let reader = std::thread::Builder::new()
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            pipe.read_to_end(&mut bytes).ok()?;
+            Some(bytes)
+        })
+        .ok()?;
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().ok()? {
+            if !status.success() {
+                return None;
+            }
+            let bytes = reader.join().ok()??;
+            return (bytes.len() <= 32768
+                && bytes.starts_with(&[255, 216])
+                && bytes.ends_with(&[255, 217]))
+            .then_some(bytes);
+        }
+        if start.elapsed() > Duration::from_secs(3) {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

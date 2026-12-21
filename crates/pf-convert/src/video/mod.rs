@@ -16,6 +16,7 @@
 //! bilgisi ve HDR yan verisi olduğu gibi taşınır.
 
 mod ffmpeg;
+pub use ffmpeg::thumbnail;
 pub(crate) mod gpu;
 use gpu::{Gpu, HwVideo};
 mod hdr;

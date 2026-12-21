@@ -12,6 +12,8 @@
     "strip": "Drop more files anywhere in this window"
   },
   "tabs": {
+    "previews": "Show thumbnails",
+    "previewHint": "Generate previews for visible images and videos one at a time. This may use additional CPU time.",
     "gif": "GIF",
     "show": "Show category tabs",
     "drop": "{{category}} · Drop files here",

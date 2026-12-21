@@ -43,6 +43,7 @@ pub struct Settings {
     /// önce yazılmış dosyalarda yoktur (kapalı).
     pub keep_metadata: bool,
     pub hide_category_tabs: bool,
+    pub thumbnails: bool,
     pub profiles: Vec<Profile>,
     /// `Profile::id`.
     pub active_profile: Option<String>,
@@ -60,6 +61,7 @@ impl Default for Settings {
             advanced: false,
             keep_metadata: false,
             hide_category_tabs: false,
+            thumbnails: false,
             profiles: Vec::new(),
             active_profile: None,
         }
@@ -349,6 +351,7 @@ mod tests {
                 "advanced": false,
                 "keepMetadata": false,
                 "hideCategoryTabs": false,
+                "thumbnails": false,
                 "profiles": [{
                     "id": "p1", "name": "Web",
                     "targets": {"image": "jpeg", "pdf": "png"},

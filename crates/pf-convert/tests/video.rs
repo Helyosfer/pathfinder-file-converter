@@ -2008,3 +2008,12 @@ fn gpu_4k_tenbit_stays_within_memory_margin() {
         .unwrap();
     assert!(child.success());
 }
+
+#[test]
+fn previews_are_small_and_skip_audio() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let image = pf_convert::thumbnail(&root.join("clip.mp4")).unwrap();
+    assert_eq!(image::load_from_memory(&image).unwrap().width(), 96);
+    assert!(pf_convert::thumbnail(&root.join("tone.mp3")).is_none());
+    assert!(pf_convert::thumbnail(&root.join("audio_only.webm")).is_none());
+}

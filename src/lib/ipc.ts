@@ -93,6 +93,7 @@ export interface Settings {
   /** Konum, cihaz ve tarih bilgilerini çıktıda koru; yalnızca gelişmiş modda geçerli. */
   keepMetadata: boolean;
   hideCategoryTabs: boolean;
+  thumbnails: boolean;
   profiles: Profile[];
   /** `Profile.id` */
   activeProfile: string | null;
@@ -159,6 +160,8 @@ export const api = {
 
   /** Video için ekran kartı durumu. İlk çağrı kartı sınar (bir saniyeden kısa); sonrası hemen döner. */
   gpuStatus: () => invoke<GpuStatus>('gpu_status'),
+
+  thumbnail: (path: string) => invoke<ArrayBuffer>("thumbnail", { path }),
 
   async pickFiles(): Promise<string[]> {
     const picked = await open({ multiple: true, directory: false });

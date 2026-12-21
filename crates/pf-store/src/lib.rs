@@ -122,6 +122,12 @@ fn decay(score: f64, at: u64, now: u64) -> f64 {
     score * 0.5_f64.powf(days / HALF_LIFE_DAYS)
 }
 
+#[cfg(not(unix))]
+fn create_private_dir(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)
+}
+
+#[cfg(unix)]
 fn create_private_dir(dir: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     match fs::DirBuilder::new()
@@ -143,6 +149,11 @@ pub fn data_dir() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("PF_DATA_DIR").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(d));
     }
+    #[cfg(windows)]
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())?;
+    #[cfg(not(windows))]
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -169,11 +180,14 @@ mod tests {
         assert!((again.score(Png, Jpeg, 1000) - 2.0).abs() < 1e-9);
         assert_eq!(again.score(Jpeg, Png, 1000), 0.0);
 
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
-            0o700
-        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
         let names: Vec<_> = fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name())

@@ -268,6 +268,7 @@ function defaults(): Settings {
     advanced: false,
     keepMetadata: false,
     hideCategoryTabs: false,
+    thumbnails: false,
     profiles: [
       {
         id: 'p-web',
@@ -366,6 +367,8 @@ export const api: Api = {
     localStorage.setItem(KEY, JSON.stringify(v));
     return v;
   },
+
+  async thumbnail() { throw new Error("preview unavailable"); },
 
   async gpuStatus() {
     return new URLSearchParams(location.search).get('gpu') === 'yok'

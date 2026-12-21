@@ -139,6 +139,19 @@ export function SettingsPanel({
             <p className="text-xs text-text-3">{t('tabs.hint')}</p>
           </Group>
 
+          <Group
+            title={t('tabs.previews')}
+            action={
+              <Switch
+                label={t('tabs.previews')}
+                checked={settings.thumbnails}
+                onChange={(visible) => save((s) => ({ ...s, thumbnails: visible }))}
+              />
+            }
+          >
+            <p className="text-xs text-text-3">{t('tabs.previewHint')}</p>
+          </Group>
+
           <Group title={t('settings.output.title')}>
             <Segmented<'source' | 'folder'>
               label={t('settings.output.title')}

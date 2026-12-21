@@ -113,6 +113,7 @@ export default function App() {
             ) : (
               groups.map((g) => (
                 <Section
+                  thumbnails={settings.thumbnails}
                   key={g.kind ?? 'other'}
                   kind={g.kind}
                   items={g.items}

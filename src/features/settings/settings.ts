@@ -13,6 +13,7 @@ export function defaultSettings(): Settings {
     advanced: false,
     keepMetadata: false,
     hideCategoryTabs: false,
+    thumbnails: false,
     profiles: [],
     activeProfile: null,
   };

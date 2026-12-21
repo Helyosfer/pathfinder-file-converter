@@ -12,6 +12,8 @@
     "strip": "Başka dosya eklemek için pencerenin herhangi bir yerine bırakın"
   },
   "tabs": {
+    "previews": "Küçük resimleri göster",
+    "previewHint": "Görünür fotoğraf ve videoların önizlemelerini sırayla oluşturur. Bu işlem ek işlemci gücü kullanabilir.",
     "gif": "GIF",
     "show": "Kategori sekmelerini göster",
     "drop": "{{category}} · Dosyaları buraya bırakın",

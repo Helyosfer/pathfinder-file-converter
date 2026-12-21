@@ -8,6 +8,8 @@ Convert images, videos, audio and PDFs on your Linux desktop. Your files stay on
 
 You can [build Pathfinder from source](docs/guide.md#build) today. Ready-to-install packages are not available yet.
 
+![Pathfinder converting an MP4 video to WebM after saving a JPG](docs/screenshots/progress-en.png)
+
 ## What can I do with it?
 
 - Turn HEIC photos into JPGs or save a photo as a PDF.
@@ -21,6 +23,17 @@ You can [build Pathfinder from source](docs/guide.md#build) today. Ready-to-inst
 3. Find the saved file with **Show in folder**. By default, Pathfinder saves it next to the original and leaves the original untouched.
 
 Switch tabs to work on different file types while conversions continue. Prefer a single view? Turn off **Show category tabs** in **Settings**.
+
+[Take the visual tour](docs/tour.md)
+
+<details>
+<summary>See format choices and completed conversions</summary>
+
+![Output formats for each file](docs/screenshots/formats-en.png)
+
+![JPG, WebM and MP3 files saved](docs/screenshots/done-en.png)
+
+</details>
 
 [Formats and setup](docs/guide.md) · [Report a bug](https://github.com/Helyosfer/pathfinder-file-converter/issues/new/choose) · [Security](SECURITY.md) · [Contribute](CONTRIBUTING.md)
 

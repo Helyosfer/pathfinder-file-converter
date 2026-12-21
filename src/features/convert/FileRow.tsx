@@ -1,3 +1,4 @@
+import { Thumbnail } from "./Thumbnail";
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, type Format, type Kind, type Suggestion } from '../../lib/ipc';
@@ -18,6 +19,7 @@ export const BADGE: Record<Kind, string> = {
 };
 
 export interface RowActions {
+  thumbnails?: boolean;
   onConvert: (path: string, target: Suggestion) => void;
   onCompress: (path: string, maxBytes: number, to?: Format | null) => void;
   onRetry: (path: string, task: Task) => void;
@@ -37,13 +39,14 @@ interface RowProps {
 }
 
 /** Tek satırlık dosya: rozet, ad, boyut; sağda duruma göre hedefler, ilerleme ya da sonuç. */
-export function FileRow({ item, highlight, started, ...act }: RowProps & RowActions) {
+export function FileRow({ item, highlight, started, thumbnails, ...act }: RowProps & RowActions) {
   const { t, i18n } = useTranslation();
   const { info, job } = item;
   const busy = isBusy(job);
 
   return (
     <li className="group flex min-h-12 items-center gap-3 px-3 py-1.5 hover:bg-raised/40" aria-busy={busy}>
+      <Thumbnail enabled={!!thumbnails} info={info}>
       <span
         className={`flex h-6 w-12 shrink-0 items-center justify-center rounded-md text-[10.5px] font-bold tracking-wider ${
           info.kind ? BADGE[info.kind] : 'bg-raised text-text-3'
@@ -51,6 +54,7 @@ export function FileRow({ item, highlight, started, ...act }: RowProps & RowActi
       >
         {info.label ?? '?'}
       </span>
+      </Thumbnail>
       <div className="flex min-w-36 flex-1 items-baseline gap-2">
         <span className="truncate text-[13.5px] font-medium text-text" title={info.name}>
           {info.name}

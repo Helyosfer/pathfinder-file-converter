@@ -428,6 +428,7 @@ pub fn run() {
         .manage(AppState::new())
         .invoke_handler(tauri::generate_handler![
             inspect,
+            thumbnail,
             convert,
             compress,
             cancel,
@@ -441,6 +442,23 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("uygulama başlatılamadı");
+}
+
+#[tauri::command]
+async fn thumbnail(state: State<'_, AppState>, path: String) -> Result<tauri::ipc::Response, ()> {
+    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    if !lock(&state.settings).thumbnails {
+        return Err(());
+    }
+    let permit = SLOT.try_acquire().map_err(|_| ())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        pf_convert::thumbnail(Path::new(&path))
+            .map(tauri::ipc::Response::new)
+            .ok_or(())
+    })
+    .await
+    .map_err(|_| ())?
 }
 
 #[cfg(test)]

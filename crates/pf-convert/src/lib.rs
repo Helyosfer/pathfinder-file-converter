@@ -17,6 +17,7 @@ mod svg;
 mod tonemap;
 mod video;
 pub use video::gpu::{probe_bundled_gpu, probe_gpu, Gpu, GpuApi, HwVideo};
+pub use video::thumbnail;
 mod metadata;
 mod write;
 
