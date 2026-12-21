@@ -1,0 +1,42 @@
+{
+  "name": "pathfinder",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "demo": "VITE_DEMO=1 vite",
+    "build": "tsc && vite build",
+    "tauri": "tauri",
+    "app": "scripts/build-ffmpeg.sh --install debug >/dev/null && scripts/build-lame.sh --install debug >/dev/null && tauri build --debug --no-bundle",
+    "release": "scripts/build-ffmpeg.sh --install release >/dev/null && scripts/build-lame.sh --install release >/dev/null && tauri build --no-bundle",
+    "test": "vitest run",
+    "check": "scripts/check.sh"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@tauri-apps/api": "~2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.5.0",
+    "@tauri-apps/plugin-opener": "^2.5.0",
+    "i18next": "^27.2.15",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "~2.13.1",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "license": "MIT OR Apache-2.0"
+}

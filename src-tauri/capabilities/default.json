@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Ana pencere için gereken en az izin: olaylar (sürükle-bırak), dosya seçme penceresi ve sonucu klasörde gösterme",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "dialog:allow-open",
+    "opener:allow-reveal-item-in-dir"
+  ]
+}

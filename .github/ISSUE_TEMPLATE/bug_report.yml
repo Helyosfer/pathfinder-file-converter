@@ -1,0 +1,33 @@
+name: Bug Report / Hata Bildirimi
+description: Report a bug or unexpected behavior / Bir hata veya beklenmeyen davranış bildirin
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy notice / Gizlilik uyarısı:** Do **not** attach personal files, local paths containing your username, or private logs. For security vulnerabilities, use **Security → Advisories → Report a vulnerability** instead of a public issue.
+        Lütfen kişisel dosyalarınızı, kullanıcı adınızı içeren tam dosya yollarını veya gizli günlükleri paylaşmayın. Güvenlik açıklarını herkese açık issue yerine **Security → Advisories** üzerinden özel bildirin.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / Ne oldu?
+      description: Briefly explain the expected vs. actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Yeniden üretme adımları
+      placeholder: |
+        1. Input format & target format (e.g., 10-bit HEIC -> JPG, MOV -> MP4)
+        2. Settings used (GPU Automatic / On / Off, profile or size limit)
+        3. Error message/code or observed behavior
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: System info / Sistem bilgisi
+      placeholder: "e.g. Ubuntu 24.04, Pathfinder v0.1.0 (.deb), NVIDIA GPU / CPU only"
+    validations:
+      required: true

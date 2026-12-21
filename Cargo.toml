@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "src-tauri"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+pf-core = { path = "crates/pf-core" }
+pf-convert = { path = "crates/pf-convert" }
+pf-store = { path = "crates/pf-store" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tempfile = "3"
+
+[profile.release]
+overflow-checks = true
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+# Bağımlılıklar (çözücüler) yazarlarının sınadığı ve bulanık testten (fuzz) geçirdiği gibi
+# derlenir: en iyileştirilmiş, taşma ve hata ayıklama denetimleri kapalı. Bu denetimler
+# açıkken zune-heic bozuk dosyalarda çok daha sık panikliyor ve donuyordu (1600 bozuk
+# dosyada 74 donma; kapalıyken 7500'de 1). Kendi kodumuzda denetimler açık kalır. Donmaya
+# karşı asıl koruma, her dönüşümün ayrı süreçte çalışmasıdır (src-tauri/src/worker.rs).
+[profile.dev.package."*"]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.release.package."*"]
+overflow-checks = false

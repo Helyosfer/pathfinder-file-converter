@@ -1,0 +1,35 @@
+[package]
+name = "pathfinder"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "pathfinder_lib"
+# Yalnızca masaüstü: mobil için gereken cdylib/staticlib üretilmez. rav1d'in assembly
+# kısımları paylaşılan kitaplığa bağlanamıyor (PIC değil).
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+pf-core.workspace = true
+pf-convert.workspace = true
+pf-store.workspace = true
+# Bilgisayar taramasının hız ölçümü (scan.rs); pf-convert üzerinden zaten ağaçta.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { version = "1", features = ["sync", "rt"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+[dev-dependencies]
+pdf-writer = "0.12"
+tempfile.workspace = true

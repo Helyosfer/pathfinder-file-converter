@@ -1,0 +1,163 @@
+@import 'tailwindcss';
+
+/*
+ * Pathfinder renk belirteçleri. Bileşenler ham renk kodu kullanmaz; Tailwind her --color-*
+ * için bg-*, text-*, border-* sınıflarını üretir. Açık tema sistem ayarını izler.
+ *
+ * Zemin siyaha yakın, metin ve çizgiler gümüş gri. Vurgu: mor → mavi → nane geçişi
+ * (grad-1 → grad-2 → grad-3); düz vurgu gerektiğinde accent. accent-ink vurgu renginde yazı içindir
+ * (zemine göre okunur tonu).
+ */
+@theme {
+  --color-bg: #0A0A0D;
+  --color-panel: #121216;
+  --color-raised: #1A1A20;
+  --color-line: #222229;
+  --color-line-2: #2E2E37;
+  --color-text: #E9EAEF;
+  --color-text-2: #A6A9B4;
+  --color-text-3: #6F7280;
+
+  --color-accent: #4C7DFF;
+  --color-accent-ink: #8EA9FF;
+  --color-on-accent: #FFFFFF;
+  --color-grad-1: #7B5CFF;
+  --color-grad-2: #4C7DFF;
+  --color-grad-3: #2EE6D6;
+
+  --color-ok: #3FD7A6;
+  --color-danger: #FF6F7D;
+
+  /* Tür rozetleri */
+  --color-k-image: #8EA9FF;
+  --color-k-video: #A993FF;
+  --color-k-audio: #4FE3D5;
+  --color-k-pdf: #FF8A94;
+  --color-k-doc: #B5B8C2;
+
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --color-bg: #F3F4F7;
+    --color-panel: #FFFFFF;
+    --color-raised: #ECEDF2;
+    --color-line: #E2E4EA;
+    --color-line-2: #CFD2DA;
+    --color-text: #16171C;
+    --color-text-2: #4D515D;
+    --color-text-3: #7F8391;
+
+    --color-accent: #4C7DFF;
+    --color-accent-ink: #2F5FE0;
+    --color-on-accent: #FFFFFF;
+    --color-grad-1: #7B5CFF;
+    --color-grad-2: #4C7DFF;
+    --color-grad-3: #2EE6D6;
+
+    --color-ok: #0E8A63;
+    --color-danger: #CF3447;
+
+    --color-k-image: #2F5FE0;
+    --color-k-video: #6844E8;
+    --color-k-audio: #0B8C82;
+    --color-k-pdf: #CF3447;
+    --color-k-doc: #5A5E6B;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+select,
+textarea {
+  user-select: text;
+}
+
+/* İnce, zemine uyan kaydırma çubukları. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-2) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-line-2);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/*
+ * Süren iş göstergeleri. Belirsiz çubuk: ilerleme gelmeyen aşamada (ön okuma, GIF'in palet geçişi)
+ * kayan renkli parça. Parıltı: olaylar bir süredir gelmiyorsa belirli çubuğun üzerinde "hâlâ
+ * çalışıyor" işareti. Hareket azaltma isteniyorsa ikisi de durağan, çizgili görünür.
+ */
+.pf-indeterminate {
+  background: linear-gradient(90deg, transparent, var(--color-grad-1), var(--color-grad-2), var(--color-grad-3), transparent);
+  animation: pf-slide 1.4s ease-in-out infinite;
+}
+.pf-shimmer {
+  background: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.35) 50%, transparent 100%);
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  animation: pf-shine 1.6s linear infinite;
+}
+@keyframes pf-slide {
+  from {
+    left: -40%;
+  }
+  to {
+    left: 100%;
+  }
+}
+@keyframes pf-shine {
+  from {
+    background-position: -100% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-indeterminate {
+    left: 0;
+    width: 100%;
+    animation: none;
+    background: repeating-linear-gradient(
+      -45deg,
+      var(--color-grad-2) 0 6px,
+      transparent 6px 12px
+    );
+    opacity: 0.6;
+  }
+  .pf-shimmer {
+    animation: none;
+    background: none;
+  }
+}

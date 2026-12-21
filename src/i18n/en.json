@@ -1,0 +1,235 @@
+{
+  "app": {
+    "clearFinished": "Clear finished",
+    "privacy": "Everything happens on this computer. Files are never uploaded.",
+    "local": "Everything stays on this computer"
+  },
+  "drop": {
+    "title": "Drop files here",
+    "subtitle": "Photos (including iPhone HEIC, AVIF and JPEG XL), images, SVG, PDF, video (MP4, MOV, MKV, WEBM, AVI) and audio (MP3, WAV, FLAC, OGG, M4A, voice messages). Pathfinder recognises the file and suggests what to convert it to.",
+    "choose": "Choose files",
+    "overlay": "Drop to add",
+    "strip": "Drop more files anywhere in this window"
+  },
+  "tabs": {
+    "gif": "GIF",
+    "show": "Show category tabs",
+    "drop": "{{category}} · Drop files here",
+    "hint": "Group files by type. Conversions continue when you switch tabs.",
+    "label": "File types",
+    "all": "All",
+    "image": "Images",
+    "video": "Video",
+    "audio": "Audio",
+    "pdf": "PDF",
+    "document": "Documents",
+    "empty": "No files of this type yet. Dropped files land in the right tab on their own."
+  },
+  "kinds": {
+    "image": "Images",
+    "video": "Video",
+    "audio": "Audio",
+    "pdf": "PDF",
+    "document": "Documents",
+    "other": "Unrecognised"
+  },
+  "row": {
+    "convertTo": "Convert {{name}} to",
+    "more": "More formats",
+    "mismatch": "Actually {{label}}",
+    "queued": "Waiting…",
+    "running": "Converting to {{label}}… {{pct}}%",
+    "compressing": "Compressing to {{limit}}… {{pct}}%",
+    "runningHead": "Converting to {{label}}",
+    "compressingHead": "Compressing to {{limit}}",
+    "pct": "{{pct}}%",
+    "cancelFile": "Cancel {{name}}",
+    "done": "Saved as {{name}}",
+    "donePages": "{{count}} pages saved in the “{{name}}” folder",
+    "compressed": "{{name}} · {{before}} → {{after}}",
+    "cancelled": "Cancelled",
+    "cancel": "Cancel",
+    "retry": "Try again",
+    "reveal": "Show in folder",
+    "again": "Start over",
+    "remove": "Remove"
+  },
+  "bulk": {
+    "all": "All {{count}} to",
+    "group": "{{kind}}: convert all to"
+  },
+  "batch": {
+    "label": "{{kind}}: overall progress",
+    "progress": "{{finished}} of {{total}} done",
+    "cancelAll": "Cancel all"
+  },
+  "eta": {
+    "preparing": "Preparing…",
+    "estimating": "Estimating time left…",
+    "working": "Still working…",
+    "fewSeconds": "A few seconds left",
+    "seconds": "About {{count}} s left",
+    "minutes": "About {{count}} min left",
+    "hours": "About {{hours}} h {{minutes}} min left"
+  },
+  "compress": {
+    "button": "Compress",
+    "title": "Maximum file size",
+    "custom": "Other size",
+    "go": "Compress",
+    "invalid": "Enter a size between {{min}} and {{max}} MB.",
+    "savedAs": "Saved as {{label}}: this format can't be compressed as is.",
+    "alreadySmall": "Already under {{limit}}, nothing to do",
+    "cannotReach": "Won't fit under {{limit}} as {{label}}",
+    "asJpg": "Compress as JPG",
+    "method": {
+      "lossless": "Lossless",
+      "lossy": "Lower quality",
+      "resized": "Smaller dimensions"
+    },
+    "pdfNote": "Only the page images are compressed; text, links, bookmarks and form fields stay as they are.",
+    "cannotReachPdf": "This PDF won't fit under {{limit}} without losing readability",
+    "signed": "This PDF is digitally signed: compressing it would invalidate the signature.",
+    "pdfMethod": {
+      "lossless": "Lossless",
+      "lossy": "Page images compressed",
+      "resized": "Page image resolution lowered"
+    }
+  },
+  "profile": {
+    "label": "Profile",
+    "none": "None",
+    "menu": "Profiles",
+    "manage": "Manage profiles…",
+    "apply": "Apply profile ({{count}})",
+    "highlight": "Target of the selected profile",
+    "newName": "Profile {{n}}"
+  },
+  "output": {
+    "label": "Save to",
+    "source": "Next to the original",
+    "choose": "Choose folder…",
+    "profileNote": "The “{{name}}” profile saves to its own folder. This sets where files go when no profile is selected."
+  },
+  "settings": {
+    "title": "Settings",
+    "close": "Close settings",
+    "language": "Language",
+    "output": {
+      "title": "Save location",
+      "folder": "In a folder",
+      "change": "Change"
+    },
+    "perf": {
+      "title": "Performance",
+      "hint": "How hard Pathfinder may work. A lower level is slower but keeps the computer responsive.",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "lowHint": "One file at a time",
+      "mediumHint": "A few files at once",
+      "highHint": "As many as the computer can handle",
+      "customHint": "Custom (advanced mode)",
+      "jobs_one": "{{count}} file at a time",
+      "jobs_other": "{{count}} files at a time",
+      "rescan": "Rescan computer"
+    },
+    "gpu": {
+      "title": "GPU acceleration (video)",
+      "auto": "Automatic",
+      "on": "On",
+      "off": "Off",
+      "checking": "Checking GPU…",
+      "available": "Available: {{name}}",
+      "missing": "No GPU found. Using the CPU.",
+      "hint": "Automatic uses the GPU for demanding H.264 conversions or when the CPU is slow."
+    },
+    "advanced": {
+      "title": "Advanced mode",
+      "off": "Turn on to set the number of parallel jobs, how long compression may search and whether location info is kept.",
+      "jobs": "Files at a time",
+      "jobsHint": "Up to {{count}} on this computer",
+      "seconds": "Compression search time (seconds)",
+      "secondsHint": "Longer searches find slightly better quality within the size limit.",
+      "keepMetadata": "Keep location and device info",
+      "keepMetadataHint": "When off, Pathfinder removes GPS location, phone model and capture date from photos and videos on every conversion. When on, they are copied to the output, so files you share may show where they were taken."
+    },
+    "profiles": {
+      "title": "Profiles",
+      "add": "Add profile",
+      "hint": "A profile remembers a target format per file type, an optional size limit for images and PDFs, and an optional save location. Pick it in the top bar and apply it with one click.",
+      "empty": "No profiles yet.",
+      "name": "Profile name",
+      "delete": "Delete {{name}}",
+      "noTarget": "Don't convert",
+      "maxSize": "Size limit (images & PDF)",
+      "noLimit": "No limit",
+      "badSize": "Enter a size in MB, for example 2 or 1.5.",
+      "maxSizeHint": "Images and scanned PDFs are compressed to at most {{limit}}.",
+      "output": "Save to",
+      "outputDefault": "Default save location",
+      "chooseFolder": "Choose…",
+      "clearFolder": "Reset"
+    },
+    "about": {
+      "title": "About & support",
+      "offlineNote": "Pathfinder never connects to the internet on its own. The buttons below only open your system browser when clicked.",
+      "checkUpdates": "Check for updates",
+      "feedback": "Send feedback / report bug",
+      "licenses": "Third-party licenses"
+    }
+  },
+  "firstRun": {
+    "welcome": "Welcome to Pathfinder",
+    "tagline": "Convert files on this computer, quickly and privately.",
+    "language": "Language",
+    "continue": "Continue",
+    "scanTitle": "Scan your computer?",
+    "scanText": "Pathfinder takes about a second to measure this computer and suggests how many files to convert at once, so it never slows things down.",
+    "scanPrivate": "The scan runs on this computer. Nothing is sent anywhere.",
+    "scanFailed": "The scan didn't work. You can skip it and choose a level later in Settings.",
+    "skip": "Skip",
+    "scan": "Scan",
+    "scanning": "Scanning…",
+    "resultTitle": "Here is what we found",
+    "confirm": "Start"
+  },
+  "scan": {
+    "cores": "Cores",
+    "memory": "Memory",
+    "bench": "Test",
+    "seconds": "{{value}} s",
+    "recommended": "Recommended level:"
+  },
+  "errors": {
+    "unknown": "Pathfinder doesn't recognise this file type.",
+    "notYet": "{{label}} files can't be converted yet.",
+    "empty": "The file is empty.",
+    "notFound": "The file no longer exists.",
+    "directory": "This is a folder.",
+    "permission": "No permission to read this file.",
+    "io": "The file could not be read.",
+    "path": "The file name contains characters that can't be handled.",
+    "unsupported": "This conversion isn't supported.",
+    "read": "The file could not be read.",
+    "decode": "The file is damaged or uses an unsupported variant.",
+    "encrypted": "The PDF is password protected.",
+    "tooLarge": "The image is too large for this format.",
+    "highBitDepth": "This HEIC uses a colour depth that can't be converted.",
+    "hdr": "This file uses an HDR format that can't be converted (for example Dolby Vision profile 5).",
+    "noAudio": "This file contains no audio.",
+    "unsupportedCodec": "The audio in this file uses a format that can't be converted yet.",
+    "encode": "The result could not be created.",
+    "readOnly": "No permission to save in this location.",
+    "noSpace": "The disk is full.",
+    "write": "The result could not be saved.",
+    "timeout": "The conversion stopped responding and was stopped. The file may be damaged.",
+    "crashed": "The conversion was interrupted. The file may be damaged.",
+    "busy": "This file is already being converted.",
+    "internal": "Something went wrong. Please try again.",
+    "alreadySmall": "The file is already under this size.",
+    "cannotReach": "The file can't be made this small in this format.",
+    "missingComponent": "Video support isn't installed. Reinstall Pathfinder with video support.",
+    "noVideo": "This file has no picture, so it can't become a GIF."
+  }
+}

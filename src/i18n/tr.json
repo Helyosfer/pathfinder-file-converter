@@ -1,0 +1,235 @@
+{
+  "app": {
+    "clearFinished": "Bitenleri temizle",
+    "privacy": "Her şey bu bilgisayarda olur. Dosyalar hiçbir yere yüklenmez.",
+    "local": "Her şey bu bilgisayarda kalır"
+  },
+  "drop": {
+    "title": "Dosyaları buraya bırakın",
+    "subtitle": "Fotoğraflar (iPhone HEIC, AVIF ve JPEG XL dahil), resimler, SVG, PDF, video (MP4, MOV, MKV, WEBM, AVI) ve ses (MP3, WAV, FLAC, OGG, M4A, sesli mesajlar). Pathfinder dosyayı tanır ve neye dönüştürebileceğinizi önerir.",
+    "choose": "Dosya seç",
+    "overlay": "Eklemek için bırakın",
+    "strip": "Başka dosya eklemek için pencerenin herhangi bir yerine bırakın"
+  },
+  "tabs": {
+    "gif": "GIF",
+    "show": "Kategori sekmelerini göster",
+    "drop": "{{category}} · Dosyaları buraya bırakın",
+    "hint": "Dosyaları türlerine göre ayırır. Sekme değiştirirken dönüşümler devam eder.",
+    "label": "Dosya türleri",
+    "all": "Tümü",
+    "image": "Resimler",
+    "video": "Video",
+    "audio": "Ses",
+    "pdf": "PDF",
+    "document": "Belgeler",
+    "empty": "Bu türde dosya yok. Bıraktığınız dosyalar kendiliğinden doğru sekmeye yerleşir."
+  },
+  "kinds": {
+    "image": "Resimler",
+    "video": "Video",
+    "audio": "Ses",
+    "pdf": "PDF",
+    "document": "Belgeler",
+    "other": "Tanınmayanlar"
+  },
+  "row": {
+    "convertTo": "{{name}} dosyasını dönüştür",
+    "more": "Diğer biçimler",
+    "mismatch": "Aslında {{label}}",
+    "queued": "Sırada…",
+    "running": "{{label}} biçimine dönüştürülüyor… %{{pct}}",
+    "compressing": "{{limit}} altına küçültülüyor… %{{pct}}",
+    "runningHead": "{{label}} biçimine dönüştürülüyor",
+    "compressingHead": "{{limit}} altına küçültülüyor",
+    "pct": "%{{pct}}",
+    "cancelFile": "{{name}} dönüşümünü iptal et",
+    "done": "{{name}} olarak kaydedildi",
+    "donePages": "{{count}} sayfa “{{name}}” klasörüne kaydedildi",
+    "compressed": "{{name}} · {{before}} → {{after}}",
+    "cancelled": "İptal edildi",
+    "cancel": "İptal",
+    "retry": "Tekrar dene",
+    "reveal": "Klasörde göster",
+    "again": "Baştan başla",
+    "remove": "Kaldır"
+  },
+  "bulk": {
+    "all": "{{count}} dosyanın hepsini:",
+    "group": "{{kind}}: hepsini dönüştür"
+  },
+  "batch": {
+    "label": "{{kind}}: genel ilerleme",
+    "progress": "{{total}} dosyadan {{finished}} tanesi bitti",
+    "cancelAll": "Hepsini iptal et"
+  },
+  "eta": {
+    "preparing": "Hazırlanıyor…",
+    "estimating": "Kalan süre hesaplanıyor…",
+    "working": "Hâlâ çalışıyor…",
+    "fewSeconds": "Birkaç saniye kaldı",
+    "seconds": "Yaklaşık {{count}} sn kaldı",
+    "minutes": "Yaklaşık {{count}} dk kaldı",
+    "hours": "Yaklaşık {{hours}} sa {{minutes}} dk kaldı"
+  },
+  "compress": {
+    "button": "Küçült",
+    "title": "En büyük dosya boyutu",
+    "custom": "Başka boyut",
+    "go": "Küçült",
+    "invalid": "{{min}} ile {{max}} MB arasında bir boyut yazın.",
+    "savedAs": "{{label}} olarak kaydedilir: bu biçim olduğu gibi küçültülemiyor.",
+    "alreadySmall": "Zaten {{limit}} altında, yapılacak bir şey yok",
+    "cannotReach": "{{label}} olarak {{limit}} altına sığmıyor",
+    "asJpg": "JPG olarak küçült",
+    "method": {
+      "lossless": "Kayıpsız",
+      "lossy": "Kalite düşürülerek",
+      "resized": "Boyutları küçültülerek"
+    },
+    "pdfNote": "Yalnızca sayfa resimleri sıkıştırılır; metin, bağlantılar, yer imleri ve form alanları olduğu gibi kalır.",
+    "cannotReachPdf": "Bu PDF okunabilirliği bozulmadan {{limit}} altına sığmıyor",
+    "signed": "Bu PDF dijital imzalı: küçültmek imzayı geçersiz kılar.",
+    "pdfMethod": {
+      "lossless": "Kayıpsız",
+      "lossy": "Sayfa resimleri sıkıştırılarak",
+      "resized": "Sayfa resimlerinin çözünürlüğü düşürülerek"
+    }
+  },
+  "profile": {
+    "label": "Profil",
+    "none": "Yok",
+    "menu": "Profiller",
+    "manage": "Profilleri yönet…",
+    "apply": "Profili uygula ({{count}})",
+    "highlight": "Seçili profilin hedefi",
+    "newName": "Profil {{n}}"
+  },
+  "output": {
+    "label": "Kayıt yeri",
+    "source": "Kaynağın yanına",
+    "choose": "Klasör seç…",
+    "profileNote": "“{{name}}” profili kendi klasörüne kaydediyor. Buradaki seçim, profil seçili değilken geçerli olur."
+  },
+  "settings": {
+    "title": "Ayarlar",
+    "close": "Ayarları kapat",
+    "language": "Dil",
+    "output": {
+      "title": "Kayıt yeri",
+      "folder": "Bir klasöre",
+      "change": "Değiştir"
+    },
+    "perf": {
+      "title": "Performans",
+      "hint": "Pathfinder'ın bilgisayarı ne kadar çalıştıracağı. Düşük düzey daha yavaştır ama bilgisayarı yormaz.",
+      "low": "Düşük",
+      "medium": "Orta",
+      "high": "Yüksek",
+      "lowHint": "Aynı anda tek dosya",
+      "mediumHint": "Aynı anda birkaç dosya",
+      "highHint": "Bilgisayarın kaldırabildiği kadar dosya",
+      "customHint": "Özel (gelişmiş mod)",
+      "jobs_one": "aynı anda {{count}} dosya",
+      "jobs_other": "aynı anda {{count}} dosya",
+      "rescan": "Bilgisayarı yeniden tara"
+    },
+    "gpu": {
+      "title": "Ekran kartıyla hızlandır (video)",
+      "auto": "Otomatik",
+      "on": "Açık",
+      "off": "Kapalı",
+      "checking": "Ekran kartı aranıyor…",
+      "available": "Kullanılabilir: {{name}}",
+      "missing": "Bulunamadı, işlemci kullanılıyor.",
+      "hint": "Otomatik mod, ağır H.264 dönüşümlerinde veya işlemci yavaşsa ekran kartını kullanır."
+    },
+    "advanced": {
+      "title": "Gelişmiş mod",
+      "off": "Açınca aynı anda kaç dosya işleneceğini, küçültmenin ne kadar arayacağını ve konum bilgilerinin korunup korunmayacağını ayarlayabilirsiniz.",
+      "jobs": "Aynı anda dosya",
+      "jobsHint": "Bu bilgisayarda en çok {{count}}",
+      "seconds": "Küçültme arama süresi (saniye)",
+      "secondsHint": "Uzun arama, boyut sınırı içinde biraz daha iyi kalite bulur.",
+      "keepMetadata": "Konum ve cihaz bilgilerini koru",
+      "keepMetadataHint": "Kapalıyken Pathfinder fotoğraf ve videolardaki GPS konumunu, telefon modelini ve çekim tarihini her dönüşümde siler. Açarsanız bu bilgiler çıktıya taşınır; paylaştığınız dosyalar nerede çekildiğini gösterebilir."
+    },
+    "profiles": {
+      "title": "Profiller",
+      "add": "Profil ekle",
+      "hint": "Profil, her dosya türü için bir hedef biçimi, resim ve PDF'ler için isteğe bağlı bir boyut sınırını ve isteğe bağlı bir kayıt yerini hatırlar. Üst çubuktan seçip tek tıkla uygularsınız.",
+      "empty": "Henüz profil yok.",
+      "name": "Profil adı",
+      "delete": "{{name}} profilini sil",
+      "noTarget": "Dönüştürme",
+      "maxSize": "Boyut sınırı (resim ve PDF)",
+      "noLimit": "Sınır yok",
+      "badSize": "MB olarak bir boyut yazın; örneğin 2 ya da 1,5.",
+      "maxSizeHint": "Resimler ve taranmış PDF'ler en çok {{limit}} olacak şekilde küçültülür.",
+      "output": "Kayıt yeri",
+      "outputDefault": "Varsayılan kayıt yeri",
+      "chooseFolder": "Seç…",
+      "clearFolder": "Sıfırla"
+    },
+    "about": {
+      "title": "Hakkında ve destek",
+      "offlineNote": "Pathfinder kendiliğinden ağa çıkmaz. Aşağıdaki düğmeler yalnızca tıkladığınızda sistem tarayıcınızı açar.",
+      "checkUpdates": "Güncellemeleri kontrol et",
+      "feedback": "Geri bildirim / hata bildir",
+      "licenses": "Üçüncü taraf lisansları"
+    }
+  },
+  "firstRun": {
+    "welcome": "Pathfinder'a hoş geldiniz",
+    "tagline": "Dosyalarınız bu bilgisayardan çıkmadan, hızlıca dönüşsün.",
+    "language": "Dil",
+    "continue": "Devam",
+    "scanTitle": "Bilgisayarınızı tarayalım mı?",
+    "scanText": "Pathfinder bu bilgisayarı yaklaşık bir saniye ölçer ve aynı anda kaç dosya dönüştürüleceğini önerir; böylece bilgisayarınız hiç yavaşlamaz.",
+    "scanPrivate": "Tarama bu bilgisayarda yapılır. Hiçbir yere bir şey gönderilmez.",
+    "scanFailed": "Tarama yapılamadı. Atlayıp düzeyi daha sonra Ayarlar'dan seçebilirsiniz.",
+    "skip": "Atla",
+    "scan": "Tara",
+    "scanning": "Taranıyor…",
+    "resultTitle": "Bilgisayarınız",
+    "confirm": "Başla"
+  },
+  "scan": {
+    "cores": "Çekirdek",
+    "memory": "Bellek",
+    "bench": "Ölçüm",
+    "seconds": "{{value}} sn",
+    "recommended": "Önerilen düzey:"
+  },
+  "errors": {
+    "unknown": "Pathfinder bu dosya türünü tanımıyor.",
+    "notYet": "{{label}} dosyaları henüz dönüştürülemiyor.",
+    "empty": "Dosya boş.",
+    "notFound": "Dosya artık yok.",
+    "directory": "Bu bir klasör.",
+    "permission": "Bu dosyayı okuma izni yok.",
+    "io": "Dosya okunamadı.",
+    "path": "Dosya adında işlenemeyen karakterler var.",
+    "unsupported": "Bu dönüşüm desteklenmiyor.",
+    "read": "Dosya okunamadı.",
+    "decode": "Dosya bozuk ya da desteklenmeyen bir türde.",
+    "encrypted": "PDF parola korumalı.",
+    "tooLarge": "Resim bu biçim için çok büyük.",
+    "highBitDepth": "Bu HEIC dönüştürülemeyen bir renk derinliği kullanıyor.",
+    "hdr": "Bu dosya dönüştürülemeyen bir HDR biçiminde (ör. Dolby Vision profil 5).",
+    "noAudio": "Bu dosyada ses yok.",
+    "unsupportedCodec": "Bu dosyadaki ses, henüz dönüştürülemeyen bir türde kaydedilmiş.",
+    "encode": "Sonuç oluşturulamadı.",
+    "readOnly": "Bu konuma kaydetme izni yok.",
+    "noSpace": "Disk dolu.",
+    "write": "Sonuç kaydedilemedi.",
+    "timeout": "Dönüşüm yanıt vermeyi kesti ve durduruldu. Dosya bozuk olabilir.",
+    "crashed": "Dönüşüm yarıda kesildi. Dosya bozuk olabilir.",
+    "busy": "Bu dosya zaten dönüştürülüyor.",
+    "internal": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
+    "alreadySmall": "Dosya zaten bu boyutun altında.",
+    "cannotReach": "Dosya bu biçimde bu kadar küçültülemiyor.",
+    "missingComponent": "Video desteği bu kurulumda yok. Pathfinder'ı video desteğiyle yeniden kurun.",
+    "noVideo": "Bu dosyada görüntü yok; GIF yapılamaz."
+  }
+}

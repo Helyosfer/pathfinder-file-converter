@@ -1,0 +1,88 @@
+[package]
+name = "pf-convert"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+pf-core.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+# Bütün dönüştürücüler programın içine derlenir; kullanıcının ayrıca bir şey kurması gerekmez.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "ico", "webp", "avif"] }
+webp = { version = "0.3", default-features = false }
+resvg = "0.45"
+svg2pdf = "0.13"
+pdf-writer = "0.12"
+# Taranmış PDF küçültme (src/compress/pdf.rs): belgeyi okuyup yalnızca resim nesnelerini
+# değiştirerek yeniden yazar.
+lopdf = { version = "0.48", default-features = false }
+# Akışları kayıpsız yeniden sıkıştırma (libdeflate; oxipng üzerinden zaten ağaçta).
+libdeflater = "1.27"
+# JPEG 2000 sayfa resimlerini açmak için (hayro'nun çözücüsü; hayro üzerinden zaten ağaçta).
+hayro-jpeg2000 = { version = "0.6", default-features = false, features = ["std", "simd"] }
+hayro = "0.10"
+miniz_oxide = "0.8"
+# HEIC: saf Rust HEVC çözücü (zune-image projesi; aynı yazarın zune-jpeg/zune-core paketleri
+# `image` üzerinden zaten kullanılıyor).
+zune-heic = "0.5"
+# 8 bitten derin (10/12 bit) ve HDR HEIC: saf Rust HEVC çözücü (unsafe yasak, bağımlılıksız).
+# JCT-VC uyumluluk dizilerinde ve 10/12 bit, 4:2:0/4:2:2/4:4:4 HEIC'lerde ffmpeg (libavcodec)
+# ile bit bit aynı.
+# 8 bit SDR HEIC'ler yine zune-heic ile çözülür (libheif ile bit bit aynı, değişmedi).
+heifer-hevc-dec = "=1.7.0"
+# AVIF okuma: kornelski'nin avif-decode paketi, AV1'i memorysafety projesinin rav1d'i
+# (dav1d'in Rust'a aktarımı) çözer. x86'da derlemek için `nasm` gerekir (yalnızca derleyen
+# makinede). Kapsayıcıyı kendimiz okuruz (src/isobmff.rs); avif-parse'tan yalnızca AV1 dizi
+# başlığı okuyucusu kullanılır.
+avif-decode = { version = "3", default-features = false }
+avif-parse = "2.1"
+# JPEG XL okuma: saf Rust (Wonwoo Choi, MIT/Apache). Renk profili dönüşümü için aşağıdaki
+# moxcms'i kullanır; rayon zaten `image` (rav1e) üzerinden ağaçta.
+jxl-oxide = { version = "0.12.6", default-features = false, features = ["rayon", "moxcms"] }
+# Renk profili dönüşümü (Display P3, Adobe RGB → sRGB); `image` de bunu kullanır.
+moxcms = "0.8"
+# Ses çözme: saf Rust (MPL-2.0). MP3, AAC, ALAC, FLAC, Vorbis, PCM; WAV, AIFF, OGG, MP4/M4A,
+# MKV/WebM, CAF kapsayıcıları; ID3/APE etiketleri.
+symphonia = { version = "0.6", features = ["all"] }
+symphonia-adapter-libopus = "0.3"
+# Ses kodlama:
+# FLAC: Xiph libFLAC 1.5.0 (BSD; derlemek için cmake gerekir). Saf Rust `flacenc` denendi:
+#   Rice parametresi 14'le sınırlı olduğundan 24 bitlik seste çıktı iki kat büyüyordu.
+# Vorbis: aoTuV libvorbis (BSD).
+# MP3: LAME 4.1 (LGPL) ana ikiliye statik bağlanmaz; ayrı paylaşımlı kütüphane
+#   (`libmp3lame.so.0` / `libmp3lame.dll`, `scripts/build-lame.sh`) olarak çalışma zamanında
+#   yüklenir (src/audio/mp3.rs).
+libflac-sys = { version = "0.3.4", default-features = false, features = ["build-flac"] }
+vorbis_rs = "0.5"
+id3 = { version = "1.17", default-features = false }
+# Resim küçültme (src/compress.rs).
+# PNG kayıpsız yeniden paketleme: oxipng (MIT); sıkıştırma libdeflate (C, MIT) ile.
+oxipng = { version = "10.2", default-features = false, features = ["parallel"] }
+# PNG renk azaltma: quantette (MIT/Apache; Oklab'da k-ortalamalar + Floyd–Steinberg).
+# Yarı saydam resimler için exoquant (MIT); quantette saydamlığı bilmiyor.
+# libimagequant GPL olduğu için kullanılmaz.
+quantette = { version = "0.6", default-features = false, features = ["kmeans", "threads"] }
+exoquant = "0.2"
+# JPEG kodlama: mozjpeg (C, IJG/BSD/Zlib). Aynı algısal kalitede saf Rust jpeg-encoder'dan
+# %12–25 küçük. Derlemek için nasm gerekir (AVIF çözücü için zaten gerekiyor).
+mozjpeg = "0.10"
+# Algısal kalite ölçüsü SSIMULACRA2 (BSD); rust-av'ın ssimulacra2 paketinden 11 kat hızlı.
+fast-ssim2 = { version = "0.10", features = ["rayon"] }
+rayon = "1"
+
+# Video: ffmpeg alt süreci, onu başlatan iş parçacığı ölünce ölsün (PR_SET_PDEATHSIG).
+# rustix zaten ağaçta (src-tauri ve tempfile üzerinden); yeni paket eklenmez.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+# LAME paylaşımlı kütüphanesini (`libmp3lame.so.0`) çalışma zamanında `dlopen` ile yüklemek için.
+# `libc` zaten çalışma alanı kilit dosyasında mevcut.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+moxcms = "0.8"
+tempfile.workspace = true
+pdf-writer = "0.12"
