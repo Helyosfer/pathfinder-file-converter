@@ -40,6 +40,8 @@
     "more": "Diğer biçimler",
     "mismatch": "Aslında {{label}}",
     "queued": "Sırada…",
+    "gpuWaiting": "Ekran kartı sırası bekleniyor…",
+    "gpuWaitingHint": "Ekran kartı başka bir videoyu dönüştürüyor. Boşalınca bu iş kendiliğinden başlar.",
     "running": "{{label}} biçimine dönüştürülüyor… %{{pct}}",
     "compressing": "{{limit}} altına küçültülüyor… %{{pct}}",
     "runningHead": "{{label}} biçimine dönüştürülüyor",
@@ -116,6 +118,8 @@
   "settings": {
     "title": "Ayarlar",
     "close": "Ayarları kapat",
+    "saveFailed": "Ayarlar kaydedilemedi.",
+    "previousKept": "Önceki ayarlarınız hâlâ geçerli.",
     "language": "Dil",
     "output": {
       "title": "Kayıt yeri",
@@ -144,7 +148,9 @@
       "checking": "Ekran kartı aranıyor…",
       "available": "Kullanılabilir: {{name}}",
       "missing": "Bulunamadı, işlemci kullanılıyor.",
-      "hint": "Otomatik mod, ağır H.264 dönüşümlerinde veya işlemci yavaşsa ekran kartını kullanır."
+      "busy": "Şu anda başka bir işte kullanılıyor. Gerektiğinde yeniden denetlenecek.",
+      "hint": "Otomatik mod, ağır H.264 dönüşümlerinde, işlemci yavaşsa ya da H.264 bileşeni kurulu değilse ekran kartını kullanır.",
+      "hintWindows": "Otomatik mod, ağır H.264 dönüşümlerinde veya işlemci yavaşsa ekran kartını kullanır."
     },
     "advanced": {
       "title": "Gelişmiş mod",
@@ -154,7 +160,7 @@
       "seconds": "Küçültme arama süresi (saniye)",
       "secondsHint": "Uzun arama, boyut sınırı içinde biraz daha iyi kalite bulur.",
       "keepMetadata": "Konum ve cihaz bilgilerini koru",
-      "keepMetadataHint": "Kapalıyken Pathfinder fotoğraf ve videolardaki GPS konumunu, telefon modelini ve çekim tarihini her dönüşümde siler. Açarsanız bu bilgiler çıktıya taşınır; paylaştığınız dosyalar nerede çekildiğini gösterebilir."
+      "keepMetadataHint": "Kapalıyken Pathfinder fotoğraf, video, ses (kapak resmi dahil) ve küçültülen PDF dosyalarındaki konum, cihaz, tarih ve diğer etiketleri çıktıya aktarmaz; kaynak dosyanız değişmez. Açarsanız bu bilgiler çıktıya taşınır; paylaştığınız dosyalar nerede, ne zaman ve kim tarafından hazırlandığını gösterebilir."
     },
     "profiles": {
       "title": "Profiller",
@@ -167,6 +173,7 @@
       "maxSize": "Boyut sınırı (resim ve PDF)",
       "noLimit": "Sınır yok",
       "badSize": "MB olarak bir boyut yazın; örneğin 2 ya da 1,5.",
+      "incompatibleTarget": "Resimler atlanacak. {{format}} hedefi için boyut sınırını kaldırın.",
       "maxSizeHint": "Resimler ve taranmış PDF'ler en çok {{limit}} olacak şekilde küçültülür.",
       "output": "Kayıt yeri",
       "outputDefault": "Varsayılan kayıt yeri",
@@ -178,7 +185,8 @@
       "offlineNote": "Pathfinder kendiliğinden ağa çıkmaz. Aşağıdaki düğmeler yalnızca tıkladığınızda sistem tarayıcınızı açar.",
       "checkUpdates": "Güncellemeleri kontrol et",
       "feedback": "Geri bildirim / hata bildir",
-      "licenses": "Üçüncü taraf lisansları"
+      "licenses": "Üçüncü taraf lisansları",
+      "openh264License": "OpenH264 (Cisco) lisansı"
     }
   },
   "firstRun": {
@@ -202,6 +210,83 @@
     "bench": "Ölçüm",
     "seconds": "{{value}} sn",
     "recommended": "Önerilen düzey:"
+  },
+  "components": {
+    "title": "İsteğe bağlı bileşenler"
+  },
+  "openh264": {
+    "name": "H.264 video desteği",
+    "state": {
+      "notInstalled": "Kurulu değil",
+      "downloading": "İndiriliyor…",
+      "downloadingPct": "İndiriliyor %{{pct}}",
+      "on": "Açık",
+      "off": "Kapalı",
+      "broken": "Bozuk — yeniden indirin",
+      "unsupported": "Bu sistemde kullanılamıyor"
+    },
+    "version": "Sürüm {{version}}",
+    "intro": "Bazı videoları MP4'e dönüştürmek için Cisco'nun ücretsiz OpenH264 bileşeni gerekir. Dosyalarınız bilgisayarınızda kalır.",
+    "download": "Cisco'dan indir",
+    "downloadAgain": "Yeniden indir",
+    "license": "Lisans bilgileri",
+    "use": "H.264 video desteğini kullan",
+    "remove": "Bileşeni kaldır",
+    "cancel": "İndirmeyi iptal et",
+    "progress": "H.264 bileşeni indiriliyor",
+    "retry": "Tekrar dene",
+    "confirm": {
+      "title": "OpenH264 bileşenini indir",
+      "source": "Bileşen doğrudan Cisco'nun resmi sunucusundan (ciscobinary.openh264.org) indirilir.",
+      "private": "Videolarınız ve kişisel dosyalarınız hiçbir yere gönderilmez.",
+      "ip": "Her web sitesinde olduğu gibi Cisco IP adresinizi görür.",
+      "size": "İndirme boyutu: yaklaşık {{size}}.",
+      "offline": "Sonrasında internet bağlantısı gerekmez.",
+      "cancel": "Vazgeç",
+      "go": "İndir"
+    },
+    "licenseDialog": {
+      "title": "OpenH264 lisansı (Cisco)",
+      "loading": "Yükleniyor…",
+      "failed": "Lisans metni yüklenemedi.",
+      "close": "Kapat"
+    },
+    "removeDialog": {
+      "title": "H.264 bileşeni kaldırılsın mı?",
+      "text": "Yalnızca indirilen bileşen kaldırılır. Dosyalarınız, dönüştürülmüş dosyalar ve profiller olduğu gibi kalır.",
+      "cancel": "Vazgeç",
+      "go": "Kaldır"
+    },
+    "needs": {
+      "title": "Ek video desteği gerekiyor",
+      "text": "Bu dönüşüm için ek video desteği gerekiyor. Cisco OpenH264 bileşenini indirerek MP4, MOV ve MKV dönüşümlerine devam edebilirsiniz.",
+      "offText": "H.264 video desteği kapalı. Açarak MP4, MOV ve MKV dönüşümlerine devam edebilirsiniz.",
+      "brokenText": "H.264 video bileşeni bozuk. Yeniden indirerek MP4, MOV ve MKV dönüşümlerine devam edebilirsiniz.",
+      "readyText": "H.264 video desteği artık açık. Dosyalar yeniden dönüştürülsün mü?",
+      "unsupportedText": "H.264 video desteği bu sistemde kullanılamıyor. Başka bir biçim seçin.",
+      "cancel": "Vazgeç",
+      "other": "Diğer biçimler",
+      "download": "İndir",
+      "turnOn": "Aç",
+      "again": "Yeniden dönüştür",
+      "close": "Kapat"
+    },
+    "errors": {
+      "network": "Cisco'nun sunucusuna ulaşılamadı. İnternet bağlantınızı denetleyin.",
+      "tls": "Cisco'nun sunucusuyla güvenli bağlantı doğrulanamadı. Hiçbir şey kurulmadı.",
+      "timeout": "İndirme çok uzun sürdü ve durduruldu.",
+      "tooLarge": "İnen dosya beklenenden büyüktü ve silindi.",
+      "hashMismatch": "İnen dosya resmi dosyayla eşleşmedi ve silindi.",
+      "busy": "Zaten bir indirme sürüyor.",
+      "cancelled": "İndirme iptal edildi.",
+      "write": "Bileşen kaydedilemedi.",
+      "diskFull": "Disk dolu.",
+      "unsupported": "Bu sistemde kullanılamıyor.",
+      "inUse": "Şu anda bir dönüşüm bileşeni kullanıyor. Bitince yeniden deneyin.",
+      "unsafePath": "Bileşen klasörü olağan dışı görünüyor; hiçbir şey değiştirilmedi.",
+      "notInstalled": "Bileşen kurulu değil. Önce indirin.",
+      "internal": "Bir şeyler ters gitti. Lütfen yeniden deneyin."
+    }
   },
   "errors": {
     "unknown": "Pathfinder bu dosya türünü tanımıyor.",
@@ -232,6 +317,11 @@
     "alreadySmall": "Dosya zaten bu boyutun altında.",
     "cannotReach": "Dosya bu biçimde bu kadar küçültülemiyor.",
     "missingComponent": "Video desteği bu kurulumda yok. Pathfinder'ı video desteğiyle yeniden kurun.",
+    "needsH264": "Bu dönüşüm için isteğe bağlı H.264 video bileşeni gerekiyor. Ayarlar'dan indirebilirsiniz.",
+    "h264Broken": "H.264 video bileşeni bozuk. Ayarlar'dan yeniden indirin.",
+    "needsMediaPack": "Windows ile gelen video kodlayıcısı bulunamadı. Windows Ayarları'nda İsteğe bağlı özellikler bölümünden Medya Özellik Paketi'ni kurun.",
+    "gpuBusy": "Ekran kartını ilerlemeyen başka bir iş tutuyor. Daha sonra yeniden deneyin.",
+    "gpuLock": "Oturumun geçici klasörüne yazılamadığı için ekran kartı sırası kurulamadı. Oturumu kapatıp açın ve yeniden deneyin.",
     "noVideo": "Bu dosyada görüntü yok; GIF yapılamaz."
   }
 }

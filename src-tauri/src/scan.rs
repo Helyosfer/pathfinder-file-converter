@@ -55,7 +55,7 @@ pub fn recommend(cores: u32, memory_mb: u64, bench_ms: u64) -> PerfLevel {
     }
 }
 
-/// Toplam bellek (MB). Linux dışında şimdilik bilinmiyor: 0.
+/// Toplam bellek (MB). Linux ve Windows dışında bilinmiyor: 0.
 pub fn memory_mb() -> u64 {
     #[cfg(target_os = "linux")]
     {
@@ -64,7 +64,11 @@ pub fn memory_mb() -> u64 {
             .and_then(|s| parse_meminfo(&s))
             .unwrap_or(0)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        pf_convert::win::memory_mb()
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         0
     }

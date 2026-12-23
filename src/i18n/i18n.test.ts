@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import i18n from '.';
 import en from './en.json';
 import tr from './tr.json';
 
@@ -11,6 +12,15 @@ function keys(o: Record<string, unknown>, prefix = ''): string[] {
 function placeholders(s: string) {
   return [...s.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
 }
+
+describe('page language', () => {
+  it('follows the interface language', async () => {
+    await i18n.changeLanguage('tr');
+    expect(document.documentElement.lang).toBe('tr');
+    await i18n.changeLanguage('en');
+    expect(document.documentElement.lang).toBe('en');
+  });
+});
 
 describe('i18n catalogs', () => {
   it('en.json and tr.json have exactly the same key set', () => {
@@ -37,6 +47,7 @@ describe('i18n catalogs', () => {
       'unknown', 'notYet', 'empty', 'notFound', 'directory', 'permission', 'io', 'path',
       'unsupported', 'read', 'decode', 'encrypted', 'tooLarge', 'highBitDepth', 'hdr', 'noAudio', 'unsupportedCodec', 'encode', 'readOnly', 'noSpace',
       'write', 'timeout', 'crashed', 'busy', 'internal', 'alreadySmall', 'cannotReach', 'missingComponent', 'noVideo',
+      'needsH264', 'h264Broken', 'gpuBusy', 'gpuLock', 'needsMediaPack',
     ];
     for (const c of codes) {
       expect(en.errors, c).toHaveProperty(c);

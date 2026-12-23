@@ -20,6 +20,7 @@ export function FirstRun({ settings, onDone }: { settings: Settings; onDone: (s:
   const [step, setStep] = useState<'language' | 'scan'>(settings.language ? 'scan' : 'language');
   const [lang, setLang] = useState<Lang>(settings.language ?? systemLanguage(navigator.language));
   const [scanning, setScanning] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [scan, setScan] = useState<SystemScan | null>(null);
   const [level, setLevel] = useState<Level>('low');
   const [failed, setFailed] = useState(false);
@@ -29,13 +30,15 @@ export function FirstRun({ settings, onDone }: { settings: Settings; onDone: (s:
     void i18n.changeLanguage(l);
   };
 
-  const finish = (lv: Level, cores: number) =>
+  const finish = (lv: Level, cores: number) => {
+    setSaving(true);
     onDone({
       ...settings,
       language: lang,
       benchMs: scan?.benchMs ?? settings.benchMs,
       perf: { level: lv, configured: true, jobs: jobsFor(lv, cores), compressSeconds: compressSecondsFor(lv) },
     });
+  };
 
   const runScan = async () => {
     setScanning(true);
@@ -109,10 +112,10 @@ export function FirstRun({ settings, onDone }: { settings: Settings; onDone: (s:
               </p>
             )}
             <div className="mt-7 flex items-center justify-end gap-2">
-              <Button variant="ghost" disabled={scanning} onClick={() => finish('low', 1)}>
+              <Button variant="ghost" disabled={scanning || saving} onClick={() => finish('low', 1)}>
                 {t('firstRun.skip')}
               </Button>
-              <Button variant="primary" disabled={scanning} onClick={() => void runScan()}>
+              <Button variant="primary" disabled={scanning || saving} onClick={() => void runScan()}>
                 {scanning ? t('firstRun.scanning') : t('firstRun.scan')}
               </Button>
             </div>
@@ -136,7 +139,7 @@ export function FirstRun({ settings, onDone }: { settings: Settings; onDone: (s:
               {t(`settings.perf.${level}Hint`)} · {t('settings.perf.jobs', { count: jobsFor(level, scan.cores) })}
             </p>
             <div className="mt-7 flex justify-end">
-              <Button variant="primary" onClick={() => finish(level, scan.cores)}>
+              <Button variant="primary" disabled={saving} onClick={() => finish(level, scan.cores)}>
                 {t('firstRun.confirm')}
               </Button>
             </div>

@@ -1,12 +1,16 @@
 //! Donanımın varlığını sürücü adıyla değil gerçek H.264 kodlamasıyla sınar.
-use super::{args, ffmpeg, gop, h264_bitrate, opt, opts, Format, Job, Reporter, Stdout, Stream};
-use crate::Control;
+use super::{
+    args, ffmpeg, gop, h264_bitrate, opt, opts, Format, Hw, Job, Reporter, Stdout, Stream,
+};
+use crate::{Control, ConvertError};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
     fs::{self, File},
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::atomic::{AtomicBool, Ordering},
+    sync::Mutex,
+    time::{Duration, Instant, SystemTime},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -33,6 +37,20 @@ pub struct Gpu {
     pub name: String,
 }
 
+/// H.264 bileşeni olmayan iş, tek donanım yuvası doluyken ne yapar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WhenBusy {
+    /// Yuvayı burada bekler.
+    #[default]
+    Wait,
+    /// Beklemeden `GpuBusy` döner; çağıran işi kendi kuyruğuna alır.
+    Report,
+    /// GPU'ya uygun iş yuvaya hiç bakmadan `GpuBusy` döner: çağıranın kuyruğunda bekleyen var ya da
+    /// kart henüz sınanamadı (o zaman kart bilgisi verilmeyebilir).
+    Defer,
+}
+
 fn nvenc_b_frames(w: Option<u32>, h: Option<u32>) -> &'static str {
     if u64::from(w.unwrap_or_default()) * u64::from(h.unwrap_or_default()) >= 3840 * 2160 {
         "1"
@@ -54,9 +72,66 @@ fn eligible(mode: HwVideo, width: Option<u32>, height: Option<u32>, fps: Option<
     }
 }
 
-// Dosyayı silmeyiz: silinirse ikinci süreç aynı adla başka bir inode açabilir.
-// Kilit açık dosyaya aittir; işçi SIGKILL alsa bile çekirdek bırakır.
-fn lock_in(dir: &Path) -> Option<File> {
+/// Tek donanım yuvası: bütün uygulama örnekleri ve işçiler aynı kilit dosyasını kullanır.
+///
+/// Dosya silinmez: silinirse ikinci süreç aynı adla başka bir inode açabilir. Kilit açık dosyaya
+/// aittir; işçi SIGKILL alsa bile çekirdek bırakır.
+#[derive(Debug)]
+pub struct GpuSlot {
+    file: File,
+    beat: Mutex<Instant>,
+}
+
+/// Yuvanın alınamama nedeni.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotError {
+    /// Başka bir iş tutuyor.
+    Busy,
+    /// Kilit dosyası açılamıyor ya da kilitlenemiyor (izin, eksik dizin, sıradan olmayan dosya).
+    Unavailable,
+    /// Beklerken iptal edildi.
+    Cancelled,
+}
+
+impl From<SlotError> for ConvertError {
+    fn from(e: SlotError) -> Self {
+        match e {
+            SlotError::Busy => ConvertError::GpuBusy,
+            SlotError::Unavailable => ConvertError::GpuLock,
+            SlotError::Cancelled => ConvertError::Cancelled,
+        }
+    }
+}
+
+const LOCK_NAME: &str = "pathfinder-h264.lock";
+/// Beklerken kilide bakma aralığı.
+const POLL: Duration = Duration::from_millis(100);
+/// Yuva sahibinin canlılık işareti ve bekleyenin bildirimi en çok bu sıklıkta yazılır.
+const BEAT: Duration = Duration::from_secs(1);
+/// Yuvanın sahibi bu kadar süre hiç ilerlemezse beklemekten vazgeçilir. Uygulamanın kendi işçileri
+/// 120 sn sessizlikte öldürülür; pay bundan büyük tutulur.
+const STALL: Duration = Duration::from_secs(180);
+
+fn stall_limit() -> Duration {
+    // Yalnızca geliştirme derlemesinde (testler): sınır milisaniye olarak kısaltılabilir.
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("PF_GPU_STALL_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    STALL
+}
+
+fn slot_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|d| d.is_absolute())
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+fn open_lock(dir: &Path) -> Result<File, SlotError> {
     let mut open = File::options();
     open.create(true).read(true).write(true);
     #[cfg(target_os = "linux")]
@@ -65,32 +140,98 @@ fn lock_in(dir: &Path) -> Option<File> {
         // Linux x86_64: O_NOFOLLOW | O_NONBLOCK (geçici dizindeki bağ ve borular).
         open.mode(0o600).custom_flags(0o400000 | 0o4000);
     }
-    let f = open.open(dir.join("pathfinder-h264.lock")).ok()?;
-    if !f.metadata().ok()?.is_file() {
-        return None;
+    match open.open(dir.join(LOCK_NAME)) {
+        Ok(f) if f.metadata().is_ok_and(|m| m.is_file()) => Ok(f),
+        _ => Err(SlotError::Unavailable),
     }
-    f.try_lock().ok()?;
-    Some(f)
-}
-fn slot() -> Option<File> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|d| d.is_absolute())
-        .unwrap_or_else(std::env::temp_dir);
-    lock_in(&dir)
 }
 
-pub(super) fn acquire<'a>(
-    hw: (HwVideo, Option<&'a Gpu>),
-    to: Format,
-    v: &Stream,
-) -> Option<(&'a Gpu, File)> {
-    if !matches!(to, Format::Mp4 | Format::Mov | Format::Mkv)
-        || !eligible(hw.0, v.width, v.height, v.fps)
-    {
-        return None;
+impl GpuSlot {
+    /// Yuvayı beklemeden almayı dener.
+    pub fn try_take() -> Result<GpuSlot, SlotError> {
+        Self::lock(open_lock(&slot_dir())?).map_err(|(_, e)| e)
     }
-    Some((hw.1?, slot()?))
+
+    /// Yuva boşalana kadar bekler; bekledikçe `waiting` yaklaşık saniyede bir çağrılır. Sahibi
+    /// [`STALL`] boyunca hiç ilerlemezse `Busy` döner (sonsuz bekleme yok).
+    pub fn wait(cancel: &AtomicBool, waiting: &dyn Fn()) -> Result<GpuSlot, SlotError> {
+        Self::wait_in(&slot_dir(), cancel, waiting, stall_limit())
+    }
+
+    fn lock(file: File) -> Result<GpuSlot, (File, SlotError)> {
+        match file.try_lock() {
+            Ok(()) => {
+                let slot = GpuSlot {
+                    file,
+                    beat: Mutex::new(Instant::now()),
+                };
+                slot.touch();
+                Ok(slot)
+            }
+            Err(fs::TryLockError::WouldBlock) => Err((file, SlotError::Busy)),
+            Err(fs::TryLockError::Error(_)) => Err((file, SlotError::Unavailable)),
+        }
+    }
+
+    fn wait_in(
+        dir: &Path,
+        cancel: &AtomicBool,
+        waiting: &dyn Fn(),
+        stall: Duration,
+    ) -> Result<GpuSlot, SlotError> {
+        let mut file = open_lock(dir)?;
+        let sign = |f: &File| f.metadata().and_then(|m| m.modified()).ok();
+        let mut seen = sign(&file);
+        let mut alive = Instant::now();
+        let mut told: Option<Instant> = None;
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(SlotError::Cancelled);
+            }
+            file = match Self::lock(file) {
+                Ok(slot) => return Ok(slot),
+                Err((f, SlotError::Busy)) => f,
+                Err((_, e)) => return Err(e),
+            };
+            // Saatler karşılaştırılmaz: yalnızca işaretin değişip değişmediğine bakılır.
+            let now = sign(&file);
+            if now != seen {
+                seen = now;
+                alive = Instant::now();
+            } else if alive.elapsed() >= stall {
+                return Err(SlotError::Busy);
+            }
+            if told.is_none_or(|t| t.elapsed() >= BEAT) {
+                told = Some(Instant::now());
+                waiting();
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+
+    /// Canlılık işareti: bekleyenler, ilerleyen işi donmuş sahipten bununla ayırır.
+    pub(super) fn beat(&self) {
+        let mut last = self.beat.lock().unwrap_or_else(|e| e.into_inner());
+        if last.elapsed() >= BEAT {
+            *last = Instant::now();
+            self.touch();
+        }
+    }
+
+    fn touch(&self) {
+        let _ = self.file.set_modified(SystemTime::now());
+    }
+}
+
+/// Bu iş (kart olsaydı) GPU'da denenir miydi: hedef, ayar ve boyut.
+pub(super) fn wanted(mode: HwVideo, to: Format, v: &Stream) -> bool {
+    matches!(to, Format::Mp4 | Format::Mov | Format::Mkv)
+        && eligible(mode, v.width, v.height, v.fps)
+}
+
+/// Bu iş GPU'da denenebilir mi (kilit alınmadan). `false` ise yalnızca CPU yolu kalır.
+pub(super) fn may_try(hw: Hw<'_>, to: Format, v: &Stream) -> bool {
+    hw.gpu.is_some() && wanted(hw.mode, to, v)
 }
 
 impl Gpu {
@@ -182,11 +323,22 @@ impl Gpu {
             stdin: None,
             range: (0., 1.),
             duration: Some(0.2),
+            // Donanım kodlayıcısı: H.264 bileşeni gerekmez, geçmez.
+            h264: None,
         };
         ffmpeg::run(bin, job, &Reporter::new(&ctl, 0.)).is_ok_and(|d| d.frames.unwrap_or(0) > 0)
     }
 }
 
+#[cfg(windows)]
+fn nvidia_name() -> String {
+    crate::win::adapters()
+        .into_iter()
+        .find(|n| n.contains("NVIDIA"))
+        .unwrap_or_else(|| "NVIDIA".to_owned())
+}
+
+#[cfg(not(windows))]
 fn nvidia_name() -> String {
     fs::read_dir("/proc/driver/nvidia/gpus")
         .ok()
@@ -202,13 +354,23 @@ fn nvidia_name() -> String {
         .unwrap_or_else(|| "NVIDIA".to_owned())
 }
 
-pub fn probe_bundled_gpu() -> Option<Gpu> {
-    probe_gpu(&ffmpeg::locate().ok()?)
+pub fn probe_bundled_gpu() -> Result<Option<Gpu>, SlotError> {
+    match ffmpeg::locate() {
+        Ok(bin) => probe_gpu(&bin),
+        Err(_) => Ok(None),
+    }
 }
 
 /// İşçi süreçte çağrılır. Sınama süresi sınırı ve sonuç önbelleği ana süreçtedir.
-pub fn probe_gpu(bin: &Path) -> Option<Gpu> {
-    let _slot = slot()?;
+///
+/// Sınama da tek donanım yuvasını kullanır. Yuva doluyken ya da kilit açılamıyorken kartın olup
+/// olmadığı bilinemez: `Err` döner, "kart yok" (`Ok(None)`) sayılmaz.
+pub fn probe_gpu(bin: &Path) -> Result<Option<Gpu>, SlotError> {
+    let _slot = GpuSlot::try_take()?;
+    Ok(find_gpu(bin))
+}
+
+fn find_gpu(bin: &Path) -> Option<Gpu> {
     let nv = Gpu {
         api: GpuApi::Nvenc,
         device: None,
@@ -217,6 +379,26 @@ pub fn probe_gpu(bin: &Path) -> Option<Gpu> {
     if nv.works(bin) {
         return Some(nv);
     }
+    find_other(bin)
+}
+
+/// NVENC yoksa: Windows'ta kart adındaki üreticiye göre Vulkan (VAAPI yalnızca Linux'ta var).
+#[cfg(windows)]
+fn find_other(bin: &Path) -> Option<Gpu> {
+    let names = crate::win::adapters();
+    ["NVIDIA", "AMD", "Intel"].into_iter().find_map(|vendor| {
+        names.iter().find(|n| n.contains(vendor))?;
+        let card = Gpu {
+            api: GpuApi::Vulkan,
+            device: None,
+            name: vendor.to_owned(),
+        };
+        card.works(bin).then_some(card)
+    })
+}
+
+#[cfg(not(windows))]
+fn find_other(bin: &Path) -> Option<Gpu> {
     let mut cards = Vec::new();
     for entry in fs::read_dir("/dev/dri").ok()?.flatten() {
         let node = entry.file_name();
@@ -286,12 +468,88 @@ mod tests {
         assert!(eligible(Auto, Some(2560), Some(1440), None));
         assert!(!eligible(On, None, Some(720), None));
     }
+    fn take(dir: &Path) -> Result<GpuSlot, SlotError> {
+        GpuSlot::lock(open_lock(dir)?).map_err(|(_, e)| e)
+    }
+
     #[test]
     fn exclusive() {
         let temp = tempfile::tempdir().unwrap();
-        let held = lock_in(temp.path()).unwrap();
-        assert!(lock_in(temp.path()).is_none());
+        let held = take(temp.path()).unwrap();
+        assert_eq!(take(temp.path()).unwrap_err(), SlotError::Busy);
         drop(held);
-        assert!(lock_in(temp.path()).is_some());
+        assert!(take(temp.path()).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unusable_lock_is_not_reported_as_busy() {
+        let temp = tempfile::tempdir().unwrap();
+        let none = AtomicBool::new(false);
+        let unavailable = |dir: &Path| {
+            assert_eq!(take(dir).unwrap_err(), SlotError::Unavailable, "{dir:?}");
+            let waited = GpuSlot::wait_in(dir, &none, &|| panic!("bekledi"), STALL);
+            assert_eq!(waited.unwrap_err(), SlotError::Unavailable, "{dir:?}");
+        };
+        unavailable(&temp.path().join("yok"));
+        // Kilit adında klasör ya da başka yere giden bağ.
+        let folder = temp.path().join("klasor");
+        fs::create_dir_all(folder.join(LOCK_NAME)).unwrap();
+        unavailable(&folder);
+        let link = temp.path().join("bag");
+        fs::create_dir(&link).unwrap();
+        std::os::unix::fs::symlink(temp.path().join("hedef"), link.join(LOCK_NAME)).unwrap();
+        unavailable(&link);
+        assert!(!temp.path().join("hedef").exists());
+    }
+
+    #[test]
+    fn waiting_ends_when_the_holder_stops_making_progress() {
+        let temp = tempfile::tempdir().unwrap();
+        let _held = take(temp.path()).unwrap();
+        let none = AtomicBool::new(false);
+        let told = std::cell::Cell::new(0);
+        let start = Instant::now();
+        let r = GpuSlot::wait_in(
+            temp.path(),
+            &none,
+            &|| told.set(told.get() + 1),
+            Duration::from_millis(300),
+        );
+        assert_eq!(r.unwrap_err(), SlotError::Busy);
+        assert!(start.elapsed() >= Duration::from_millis(300));
+        assert_eq!(told.get(), 1);
+    }
+
+    #[test]
+    fn a_living_holder_is_waited_for_beyond_the_stall_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        let held = take(temp.path()).unwrap();
+        let none = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                for _ in 0..20 {
+                    std::thread::sleep(Duration::from_millis(100));
+                    held.touch();
+                }
+            });
+            // Toplam bekleme (2 sn) sınırın (1 sn) iki katı; sahibi ilerledikçe sürer.
+            let r = GpuSlot::wait_in(temp.path(), &none, &|| {}, Duration::from_secs(1));
+            assert!(r.is_ok(), "{r:?}");
+        });
+    }
+
+    #[test]
+    fn waiting_can_be_cancelled() {
+        let temp = tempfile::tempdir().unwrap();
+        let _held = take(temp.path()).unwrap();
+        let cancel = AtomicBool::new(false);
+        let r = GpuSlot::wait_in(
+            temp.path(),
+            &cancel,
+            &|| cancel.store(true, Ordering::Relaxed),
+            STALL,
+        );
+        assert_eq!(r.unwrap_err(), SlotError::Cancelled);
     }
 }

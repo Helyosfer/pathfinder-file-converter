@@ -27,7 +27,8 @@ interface Timing {
 
 export type Job =
   | { state: 'idle' }
-  | ({ state: 'queued' | 'running'; task: Task; progress: number; samples: Sample[] } & Timing)
+  /** `waitingForGpu`: iş ekran kartı sırasında (`queued`); arka uçta işlemci yeri tutmaz. */
+  | ({ state: 'queued' | 'running'; waitingForGpu?: boolean; task: Task; progress: number; samples: Sample[] } & Timing)
   | ({ state: 'done'; task: Task; result: Outcome } & Timing)
   | ({ state: 'failed'; task: Task; error: string } & Timing)
   | ({ state: 'cancelled'; task: Task } & Timing);
@@ -44,6 +45,8 @@ export type Action =
   /** `at`: olayın anı (ms, `Date.now()`); kalan süre tahmini için. */
   | { type: 'start'; path: string; id: string; task: Task; at?: number }
   | { type: 'progress'; id: string; progress: number; at?: number }
+  /** İş ekran kartının boşalmasını bekliyor; sonraki ilerleme olayıyla biter. */
+  | { type: 'gpuWaiting'; id: string }
   /** İşler arka uçta çalışmaya başladı (bkz. `startedIds`). */
   | { type: 'began'; ids: string[]; at: number }
   | { type: 'done'; id: string; result: Outcome }
@@ -99,6 +102,7 @@ export function reducer(items: Item[], a: Action): Item[] {
         return {
           ...j,
           state: 'running',
+          waitingForGpu: false,
           progress,
           beganAt: j.beganAt ?? at,
           // Başlangıçtaki 0 olayı yalnızca işin çalıştığını bildirir; hız tahminine girmez (ön
@@ -106,6 +110,12 @@ export function reducer(items: Item[], a: Action): Item[] {
           samples: progress > 0 ? addSample(j.samples, { t: at, p: progress }) : j.samples,
         };
       });
+    case 'gpuWaiting':
+      // Hazırlıkta (ön okuma) gelen ilerleme sıfırlanır: bekleyen iş ilerliyor görünmesin, geçen
+      // süre ve hız tahmini iş gerçekten başlayınca sayılsın.
+      return update(items, a.id, (j) =>
+        isBusy(j) ? { ...j, state: 'queued', waitingForGpu: true, progress: 0, samples: [], beganAt: undefined } : j,
+      );
     case 'began': {
       const ids = new Set(a.ids);
       return items.map((it) =>
@@ -224,15 +234,23 @@ export const offersJpg = (task: CompressTask, info: FileInfo) =>
 
 // --- Profiller ---
 
+/** Boyut sınırıyla birlikte kullanılamayan resim hedefi, varsa. */
+export function incompatibleImageTarget(profile: Profile): Format | null {
+  const target = profile.targets.image;
+  return profile.maxBytes && target && !COMPRESS_WRITABLE.includes(target) ? target : null;
+}
+
 /**
  * Profili uygulayınca başlayacak işler: boştaki her dosya, türünün profil hedefine dönüştürülür.
  * Profilde boyut sınırı varsa resimler ve PDF'ler dönüştürülmez, hedef sınıra küçültülür (PDF'in
- * biçimi değişmez). Hedefi olmayan ya da hedefi desteklemeyen dosyalar boşta kalır.
+ * biçimi değişmez). Küçültmede resim hedefi isteğe bağlıdır. Desteklenmeyen hedefler atlanır.
  */
 export function profilePlan(items: Item[], profile: Profile): { path: string; task: Task }[] {
   const plan: { path: string; task: Task }[] = [];
+  const skipImages = incompatibleImageTarget(profile) !== null;
   for (const it of items) {
     if (!isPending(it) || !it.info.kind) continue;
+    if (skipImages && it.info.kind === 'image') continue;
     const want = profile.targets[it.info.kind] ?? null;
     if (compressKinds.includes(it.info.kind) && profile.maxBytes) {
       plan.push({ path: it.info.path, task: compressTask(it.info, profile.maxBytes, want) });
@@ -259,7 +277,9 @@ export const taskLabel = (t: Task) => (t.op === 'convert' ? t.target.label : t.l
 export function startedIds(items: Item[], limit: number): Set<string> {
   const busy = items.filter((it): it is Item & { job: BusyJob } => isBusy(it.job));
   const out = new Set(busy.filter((it) => it.job.state === 'running').map((it) => it.id));
-  const waiting = busy.filter((it) => it.job.state === 'queued').sort((a, b) => a.job.queuedAt - b.job.queuedAt);
+  const waiting = busy
+    .filter((it) => it.job.state === 'queued' && !it.job.waitingForGpu)
+    .sort((a, b) => a.job.queuedAt - b.job.queuedAt);
   for (const it of waiting) {
     if (out.size >= Math.max(1, limit)) break;
     out.add(it.id);

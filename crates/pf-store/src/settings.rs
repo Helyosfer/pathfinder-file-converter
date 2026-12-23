@@ -38,12 +38,17 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bench_ms: Option<u64>,
     pub advanced: bool,
-    /// Fotoğraf ve videoların konum, cihaz ve tarih bilgilerini çıktıda koru. Varsayılan
-    /// kapalı; yalnızca gelişmiş modda geçerlidir ([`Settings::keeps_metadata`]). Bu alandan
+    /// Kaynağın konum, cihaz, tarih ve diğer etiketlerini (fotoğraf EXIF'i, video ve ses etiketleri,
+    /// kapak resmi, PDF belge bilgileri) çıktıda koru. Varsayılan kapalı; yalnızca gelişmiş modda
+    /// geçerlidir ([`Settings::keeps_metadata`]). Bu alandan
     /// önce yazılmış dosyalarda yoktur (kapalı).
     pub keep_metadata: bool,
     pub hide_category_tabs: bool,
     pub thumbnails: bool,
+    /// İsteğe bağlı OpenH264 bileşeni (Cisco ikilisi) dönüşümlerde kullanılsın mı. Varsayılan
+    /// kapalı; bu alandan önce yazılmış dosyalarda yoktur (kapalı). Yalnızca kullanıcı açar:
+    /// bileşeni kendisi indirip kurunca ya da anahtarla. Hiçbir zaman kendiliğinden açılmaz.
+    pub openh264_enabled: bool,
     pub profiles: Vec<Profile>,
     /// `Profile::id`.
     pub active_profile: Option<String>,
@@ -62,6 +67,7 @@ impl Default for Settings {
             keep_metadata: false,
             hide_category_tabs: false,
             thumbnails: false,
+            openh264_enabled: false,
             profiles: Vec::new(),
             active_profile: None,
         }
@@ -352,6 +358,7 @@ mod tests {
                 "keepMetadata": false,
                 "hideCategoryTabs": false,
                 "thumbnails": false,
+                "openh264Enabled": false,
                 "profiles": [{
                     "id": "p1", "name": "Web",
                     "targets": {"image": "jpeg", "pdf": "png"},
@@ -531,6 +538,44 @@ mod tests {
             assert_eq!(s.hw_video, HwVideo::Auto, "{bad}");
             assert_eq!(s.language.as_deref(), Some("en"), "{bad}");
         }
+    }
+
+    #[test]
+    fn openh264_is_off_by_default_and_in_older_files() {
+        assert!(!Settings::default().openh264_enabled);
+        // Bu alandan önce yazılmış dosya: kapalı, diğer ayarlar korunur.
+        let d = tempfile::tempdir().unwrap();
+        fs::write(
+            d.path().join(FILE_NAME),
+            br#"{"version":1,"language":"tr","advanced":true}"#,
+        )
+        .unwrap();
+        let s = Settings::load(d.path(), 8);
+        assert!(!s.openh264_enabled);
+        assert_eq!(s.language.as_deref(), Some("tr"));
+        // Bozuk değer yalnızca bu alanı değil bütün dosyayı geçersiz kılar (serde bool);
+        // en azından açılmış sayılmaz.
+        fs::write(
+            d.path().join(FILE_NAME),
+            br#"{"version":1,"openh264Enabled":"evet"}"#,
+        )
+        .unwrap();
+        assert!(!Settings::load(d.path(), 8).openh264_enabled);
+    }
+
+    #[test]
+    fn openh264_flag_round_trips() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Settings {
+            openh264_enabled: true,
+            ..Settings::default()
+        };
+        assert_eq!(serde_json::to_value(&s).unwrap()["openh264Enabled"], true);
+        s.save(d.path()).unwrap();
+        assert!(Settings::load(d.path(), 8).openh264_enabled);
+        // `validated` bayrağa dokunmaz: kendiliğinden ne açılır ne kapanır.
+        assert!(s.clone().validated(8).openh264_enabled);
+        assert!(!Settings::default().validated(8).openh264_enabled);
     }
 
     #[test]

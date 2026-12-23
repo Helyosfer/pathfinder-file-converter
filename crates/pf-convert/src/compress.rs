@@ -75,8 +75,9 @@ pub fn compress(
     compress_with(src, to, max_bytes, out_dir, budget, false, ctl)
 }
 
-/// [`compress`]; `keep_metadata` ile kaynağın EXIF'i (konum, cihaz, tarih) çıktıya taşınır
-/// ([`crate::Options::keep_metadata`]). EXIF dahil sonuç yine `max_bytes`'ı aşmaz.
+/// [`compress`]; `keep_metadata` ile kaynağın EXIF'i (konum, cihaz, tarih) ya da PDF'in belge
+/// bilgileri, XMP'si ve gömülü JPEG'lerinin EXIF'i çıktıya taşınır ([`crate::Options::keep_metadata`]).
+/// EXIF dahil sonuç yine `max_bytes`'ı aşmaz.
 pub fn compress_with(
     src: &Path,
     to: Option<Format>,
@@ -86,10 +87,12 @@ pub fn compress_with(
     keep_metadata: bool,
     ctl: &Control<'_>,
 ) -> Result<CompressOutput, ConvertError> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         compress_inner(src, to, max_bytes, out_dir, budget, keep_metadata, ctl)
     }))
-    .unwrap_or(Err(ConvertError::Decode))
+    .unwrap_or(Err(ConvertError::Decode))?;
+    write::settle_permissions(src, std::slice::from_ref(&out.file), None);
+    Ok(out)
 }
 
 fn compress_inner(
@@ -132,6 +135,7 @@ fn compress_inner(
         let found = pdf::run_limited(pdf::Job {
             data,
             limit: max_bytes,
+            keep_metadata,
             deadline: start + budget,
             ctl,
         })?;

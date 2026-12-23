@@ -5,19 +5,56 @@
 //! Çıktılar aynı ffmpeg'le denetlenir: akış dökümünden kodlama ve boyut, baştan sona
 //! çözerek (`-f null`) süre. Test dosyaları `fixtures/README.md`'de.
 //!
-//! H.264 kodlayıcısı (OpenH264) sistem ffmpeg'inde çoğu zaman yoktur. O durumda H.264
-//! kodlaması gereken dönüşümlerin `missingComponent` vermesi beklenir ve hangilerinin
-//! atlandığı standart hataya yazılır.
+//! H.264 kodlaması (OpenH264) isteğe bağlı bir bileşendir: Cisco'nun resmi ikilisi depoda yoktur.
+//! `PF_TEST_OPENH264` onun yolunu gösterirse H.264 dönüşümleri o bileşenle sınanır; ayarlı
+//! değilse H.264 kodlaması gereken dönüşümlerin `needsH264` vermesi beklenir ve hangilerinin
+//! atlandığı standart hataya ("ATLANDI (PF_TEST_OPENH264 yok): …") yazılır. Bileşensiz
+//! `needsH264` her durumda ayrıca sınanır.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
+use pf_convert::openh264::H264Codec;
 use pf_convert::{convert, Control, ConvertError, Options, Output};
 use pf_core::Format::{self, *};
+
+/// Atlanan sınamayı standart hataya yazar ve `PF_SKIP_LEDGER` dizini verilmişse deftere kaydeder
+/// (`scripts/test-skips.py` test adı sayarak özetler). Doğrudan yazılır (`eprintln!` değil): libtest başarılı
+/// sınamaların `eprintln!` çıktısını yutar, atlama sessiz kalırdı. `tam`: testin gövdesi hiç çalışmadı;
+/// `kismi`: test çalıştı ama adı geçen alt beklenti çalışmadı. Değişken verilmezse `PF_TEST_OPENH264`.
+macro_rules! atlandi {
+    (tam, $($t:tt)*) => { atlandi!(@ "PF_TEST_OPENH264", "tam", $($t)*) };
+    (kismi, $($t:tt)*) => { atlandi!(@ "PF_TEST_OPENH264", "kismi", $($t)*) };
+    (@ $var:expr, $kind:expr, $($t:tt)*) => {{
+        use std::io::Write as _;
+        let what = format!($($t)*);
+        let test = std::thread::current()
+            .name()
+            .unwrap_or("?")
+            .rsplit("::")
+            .next()
+            .unwrap_or("?")
+            .to_string();
+        let kind = if $kind == "tam" { "tam" } else { "kısmi" };
+        let _ = writeln!(
+            std::io::stderr(),
+            "ATLANDI ({} yok, {kind}): {test}: {what}",
+            $var
+        );
+        if let Some(dir) = std::env::var_os("PF_SKIP_LEDGER").filter(|d| !d.is_empty()) {
+            let file = std::path::Path::new(&dir).join(format!("{}.tsv", std::process::id()));
+            // Tek yazma çağrısı (O_APPEND): aynı süreçteki paralel testlerin satırları karışmaz.
+            let line = format!("{}\t{}\t{test}\t{what}\n", $var, $kind);
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+                let _ = f.write_all(line.as_bytes());
+            }
+        }
+    }};
+}
 
 fn ffmpeg() -> PathBuf {
     let p = std::env::var_os("PF_FFMPEG")
@@ -35,25 +72,42 @@ fn ffmpeg() -> PathBuf {
     p
 }
 
-/// ffmpeg'de bu kodlayıcı var mı.
-fn has_encoder(name: &str) -> bool {
-    static LIST: OnceLock<String> = OnceLock::new();
-    let list = LIST.get_or_init(|| {
-        let o = Command::new(ffmpeg())
-            .args(["-hide_banner", "-encoders"])
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&o.stdout).into_owned()
-    });
-    list.lines()
-        .any(|l| l.split_whitespace().nth(1) == Some(name))
+/// `PF_TEST_OPENH264`'teki Cisco ikilisi, yüklenmiş (mühürlü memfd). Ayarlıysa yüklenebilmeli:
+/// yüklenemezse sınama sessizce atlanmaz, başarısız olur.
+fn codec() -> Option<Arc<H264Codec>> {
+    static C: OnceLock<Option<Arc<H264Codec>>> = OnceLock::new();
+    C.get_or_init(|| {
+        let p = std::env::var_os("PF_TEST_OPENH264").filter(|p| !p.is_empty())?;
+        let c = H264Codec::load(Path::new(&p))
+            .unwrap_or_else(|e| panic!("PF_TEST_OPENH264 yüklenemedi: {e:?}"));
+        Some(Arc::new(c))
+    })
+    .clone()
 }
 
+/// CPU H.264 kodlaması sınanabilir mi: `PF_TEST_OPENH264` ayarlı ve yüklenebiliyor ya da Windows
+/// (orada bileşen gerekmez, işletim sisteminin kodlayıcısı kullanılır).
 fn h264() -> bool {
-    has_encoder("libopenh264")
+    cfg!(windows) || codec().is_some()
 }
 
+/// Varsayılan seçenekler + (varsa) H.264 bileşeni.
+fn with_h264() -> Options {
+    Options {
+        h264: codec(),
+        ..Options::default()
+    }
+}
+
+/// Bileşen varsa onunla dönüştürür.
 fn run(src: &Path, to: Format) -> Result<Output, ConvertError> {
+    ffmpeg();
+    let cancel = AtomicBool::new(false);
+    convert(src, to, &with_h264(), &Control::new(&cancel, &|_| {}))
+}
+
+/// H.264 bileşeni olmadan dönüştürür.
+fn run_without_h264(src: &Path, to: Format) -> Result<Output, ConvertError> {
     ffmpeg();
     let cancel = AtomicBool::new(false);
     convert(
@@ -224,7 +278,8 @@ const fn e(to: Format, video: Option<&'static str>, audio: Option<&'static str>)
 }
 
 /// Kaynağın tablodaki her hedefi: üretilen dosya beklenen kodlamalarda, 160×120 ve kaynağın
-/// süresinde (±0,1 sn). H.264 kodlayıcısı yoksa H.264 kodlaması gerekenler `missingComponent`.
+/// süresinde (±0,1 sn). H.264 kodlaması gerekenler bileşensiz her zaman `needsH264` verir ve
+/// arkada dosya bırakmaz; bileşen yoksa (`PF_TEST_OPENH264`) kodlamaları atlanır.
 fn every_target(name: &str, src_duration: f64, expect: &[Expect]) {
     let d = tempfile::tempdir().unwrap();
     let src = fixture(d.path(), name);
@@ -239,20 +294,27 @@ fn every_target(name: &str, src_duration: f64, expect: &[Expect]) {
     for x in expect {
         let needs_h264 = x.video == Some("h264")
             && !matches!(name, "clip.mp4" | "clip.mkv" | "clip.mov" | "rotated.mp4");
-        let r = run(&src, x.to);
-        if needs_h264 && !h264() {
+        if needs_h264 && !cfg!(windows) {
+            // Bileşensiz: ffmpeg kodlamaya hiç başlamadan `needsH264`, yeni dosya yok.
+            let before = files_in(d.path());
             assert_eq!(
-                r,
-                Err(ConvertError::MissingComponent),
+                run_without_h264(&src, x.to),
+                Err(ConvertError::NeedsH264),
                 "{name} → {:?}",
                 x.to
             );
-            eprintln!(
-                "ATLANDI (H.264 kodlayıcı libopenh264 yok): {name} → {}",
-                x.to.label()
-            );
-            continue;
+            assert_eq!(files_in(d.path()), before, "{name} → {:?}", x.to);
+            if !h264() {
+                atlandi!(kismi, "{name} → {} H.264 kodlaması", x.to.label());
+                continue;
+            }
         }
+        // H.264 kodlaması gerekmeyen rota bileşensiz sınanır: onsuz da çalışmalı.
+        let r = if needs_h264 {
+            run(&src, x.to)
+        } else {
+            run_without_h264(&src, x.to)
+        };
         let out = r.unwrap_or_else(|e| panic!("{name} → {:?}: {e:?}", x.to));
         let f = &out.files[0];
         assert_eq!(f.extension().unwrap(), x.to.ext(), "{name} → {:?}", x.to);
@@ -696,7 +758,10 @@ fn chapters_keep_their_titles() {
     for to in [Mp4, Mov, Webm, M4a] {
         for src in [&titled, &untitled] {
             let out = match run(src, to) {
-                Err(ConvertError::MissingComponent) if !h264() => continue,
+                Err(ConvertError::NeedsH264) if !h264() => {
+                    atlandi!(kismi, "bölümler → {to:?}");
+                    continue;
+                }
                 r => r.unwrap_or_else(|e| panic!("{to:?}: {e:?}")),
             };
             let i = info(&out.files[0]);
@@ -911,8 +976,17 @@ fn m4a_from_audio_sources() {
         // Ses motorumuz M4A'yı geri okuyabilir (M4A → MP3).
         run(f, Mp3).unwrap();
     }
-    // MP3'ün etiketleri taşınır.
+    // MP3'ün etiketleri varsayılanda taşınmaz (metadata koruma kapalı) ...
     let i = info(&d.path().join("tone.m4a"));
+    assert!(!i.dump.contains("Başlık"), "{}", i.dump);
+    assert!(!i.dump.contains("Sanatçı"), "{}", i.dump);
+    // ... gelişmiş modda istenirse taşınır.
+    let mp3 = sources
+        .iter()
+        .find(|p| p.extension().unwrap() == "mp3")
+        .unwrap();
+    let kept = run_keeping_metadata(mp3, M4a).unwrap().files.remove(0);
+    let i = info(&kept);
     assert!(i.dump.contains("Başlık"), "{}", i.dump);
     assert!(i.dump.contains("Sanatçı"), "{}", i.dump);
 }
@@ -1069,6 +1143,8 @@ fn video_metadata_is_removed_unless_asked() {
 
     for to in [Mkv, Webm, Mp4, Mp3, M4a] {
         if to == Mp4 && !h264() {
+            assert_eq!(run(&src, to), Err(ConvertError::NeedsH264));
+            atlandi!(kismi, "meta veri → MP4");
             continue;
         }
         let plain = run(&src, to).unwrap().files.remove(0);
@@ -1085,6 +1161,109 @@ fn video_metadata_is_removed_unless_asked() {
         assert!(dump.contains("GIZLI-MODEL"), "{to:?}");
         fs::remove_file(&kept).unwrap();
     }
+}
+
+/// Akış düzeyindeki kişisel etiketler (akış başlığı, kaynak `handler_name`, zaman kodu) ve genel
+/// başlık varsayılanda hiçbir çıktıya geçmez: hem akış kopyasında (MKV) hem yeniden kodlamada (WebM,
+/// M4A, MP3). Dil gibi oynatma için gereken alan kalır; kapsayıcının kendi ürettiği teknik alanlar
+/// (`encoder`, `vendor_id`, varsayılan handler adı) bu denetimin dışındadır. Denetim hem ffmpeg
+/// dökümünden hem ham baytlardan (ayrıştırıcıdan bağımsız) yapılır.
+#[test]
+fn video_stream_tags_are_removed_unless_asked() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("kamera.mov");
+    let mut c = Command::new(ffmpeg());
+    c.args([
+        "-hide_banner",
+        "-nostdin",
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+    ])
+    .arg(format!("{TESTSRC}:d=1"))
+    .args(["-f", "lavfi", "-i"])
+    .arg(format!("{SINE}:duration=1"))
+    .args([
+        "-map",
+        "0:v",
+        "-map",
+        "1:a",
+        "-c:v",
+        "mpeg4",
+        "-c:a",
+        "aac",
+        "-metadata",
+        "title=GIZLI-GENEL-BASLIK",
+        "-metadata:s:v:0",
+        "title=GIZLI-AKIS-BASLIGI",
+        "-metadata:s:v:0",
+        "handler_name=GIZLI-HANDLER-V",
+        "-metadata:s:a:0",
+        "handler_name=GIZLI-HANDLER-A",
+        "-metadata:s:a:0",
+        "language=tur",
+        "-timecode",
+        "12:34:56:07",
+    ]);
+    let mut out = std::ffi::OsString::from("file:");
+    out.push(&src);
+    assert!(c.arg(out).status().unwrap().success());
+    let personal = [
+        "GIZLI-GENEL-BASLIK",
+        "GIZLI-AKIS-BASLIGI",
+        "GIZLI-HANDLER-V",
+        "GIZLI-HANDLER-A",
+        "12:34:56",
+    ];
+    let dump = info(&src).dump;
+    for m in personal {
+        assert!(dump.contains(m), "kaynakta {m} yok: {dump}");
+    }
+    let before = fs::read(&src).unwrap();
+
+    for to in [Mkv, Webm, M4a, Mp3] {
+        let plain = run(&src, to).unwrap().files.remove(0);
+        let i = info(&plain);
+        let bytes = fs::read(&plain).unwrap();
+        for m in personal {
+            assert!(
+                !i.dump.contains(m),
+                "{to:?}: varsayılanda {m} kaldı\n{}",
+                i.dump
+            );
+            assert!(
+                !bytes.windows(m.len()).any(|w| w == m.as_bytes()),
+                "{to:?}: varsayılanda {m} dosyada"
+            );
+        }
+        if matches!(to, Mkv | Webm | M4a) {
+            assert!(
+                i.dump.contains("(tur)"),
+                "{to:?}: ses dili kayboldu\n{}",
+                i.dump
+            );
+        }
+        if matches!(to, Mkv | Webm) {
+            assert_eq!(i.frames, info(&src).frames, "{to:?}: kare sayısı");
+        }
+        fs::remove_file(&plain).unwrap();
+    }
+    for to in [Mkv, Webm] {
+        let kept = run_keeping_metadata(&src, to).unwrap().files.remove(0);
+        let dump = info(&kept).dump;
+        for m in [
+            "GIZLI-GENEL-BASLIK",
+            "GIZLI-AKIS-BASLIGI",
+            "GIZLI-HANDLER-A",
+        ] {
+            assert!(dump.contains(m), "{to:?}: koruma açıkken {m} yok\n{dump}");
+        }
+        fs::remove_file(&kept).unwrap();
+    }
+    assert_eq!(fs::read(&src).unwrap(), before, "kaynak değişti");
 }
 
 /// Telefon videoları çoğu zaman değişken kare hızlıdır (ışığa göre 6–20 fps). Kodlayıcının
@@ -1116,7 +1295,7 @@ fn variable_frame_rate_keeps_every_frame() {
     if h264() {
         targets.push(Mov);
     } else {
-        eprintln!("H.264 kodlayıcısı yok: MOV değişken kare hızı sınaması atlandı");
+        atlandi!(kismi, "MOV değişken kare hızı sınaması");
     }
     for to in targets {
         let out = run(&src, to).unwrap();
@@ -1125,6 +1304,159 @@ fn variable_frame_rate_keeps_every_frame() {
         assert!(close(i.duration, 7.5, 0.2), "{to:?}: {}", i.duration);
         fs::remove_file(&out.files[0]).unwrap();
     }
+}
+
+/// MP4'ün video izinden okunan zamanlar (sn): gösterim sırasındaki kare zamanları, düzenleme
+/// listesindeki gösterim sonu ve çözme sırasındaki aralıkların (stts) toplamı.
+#[cfg(target_os = "linux")]
+fn mp4_times(path: &Path) -> (Vec<f64>, f64, f64) {
+    fn u32_at(b: &[u8], i: usize) -> u32 {
+        u32::from_be_bytes(b[i..i + 4].try_into().unwrap())
+    }
+    fn find<'a>(mut b: &'a [u8], path: &[&str]) -> &'a [u8] {
+        let Some((name, rest)) = path.split_first() else {
+            return b;
+        };
+        while b.len() >= 8 {
+            let n = u32_at(b, 0) as usize;
+            if &b[4..8] == name.as_bytes() {
+                return find(&b[8..n], rest);
+            }
+            b = &b[n..];
+        }
+        panic!("{name} kutusu yok");
+    }
+    // Sürüm 0 kutular: test dosyaları kısa. Tek iz: ses yok.
+    let file = fs::read(path).unwrap();
+    let moov = find(&file, &["moov"]);
+    let scale = f64::from(u32_at(find(moov, &["mvhd"]), 12));
+    let trak = find(moov, &["trak"]);
+    let elst = find(trak, &["edts", "elst"]);
+    assert_eq!((elst[0], u32_at(elst, 4)), (0, 1));
+    let (end, media_time) = (f64::from(u32_at(elst, 8)) / scale, u32_at(elst, 12));
+    let media = f64::from(u32_at(find(trak, &["mdia", "mdhd"]), 12));
+    let stbl = find(trak, &["mdia", "minf", "stbl"]);
+    let runs = |name: &str| -> Vec<u32> {
+        let b = find(stbl, &[name]);
+        (0..u32_at(b, 4) as usize)
+            .flat_map(|i| vec![u32_at(b, 12 + 8 * i); u32_at(b, 8 + 8 * i) as usize])
+            .collect()
+    };
+    let (mut dts, mut pts) = (0u32, Vec::new());
+    for (step, offset) in runs("stts").into_iter().zip(runs("ctts")) {
+        pts.push(f64::from(dts + offset - media_time) / media);
+        dts += step;
+    }
+    pts.sort_by(f64::total_cmp);
+    (pts, end, f64::from(dts) / media)
+}
+
+/// Donanım kodlayıcıları B-kare kullanır (NVENC `bf`). Değişken kare hızında her kare, sırası,
+/// zamanı ve son karenin gösterim süresi kaynaktaki gibi kalmalı (DSK-003/004).
+///
+/// Gösterim sonu düzenleme listesinden okunur. Çözme sırasındaki aralıkların toplamı (ffprobe'un
+/// akış süresi) B-kareli değişken hızda daha kısadır; kare kaybı değildir. Gerçek GPU yok: test
+/// çifti `h264_nvenc` yerine B-kareli MPEG-4 kodlar, bütün öteki seçenekler motorundur.
+#[cfg(all(target_os = "linux", debug_assertions))]
+#[test]
+fn b_frames_keep_variable_frame_times_order_and_the_last_frame() {
+    use pf_convert::{convert_with_gpu, Gpu, GpuApi, HwVideo};
+    use std::os::unix::fs::PermissionsExt;
+    const ME: &str = "b_frames_keep_variable_frame_times_order_and_the_last_frame";
+    const CODE: &str = "geq=lum='if(mod(floor(N/pow(2,floor(X/32))),2),235,16)':cb=128:cr=128";
+    // 60 fps, 12 fps ve 33 fps bölümleri; 120 kare, son kare 5,170 sn'de.
+    const TIMES: &str = "if(lt(N,40),N*17,if(lt(N,80),680+(N-40)*83,4000+(N-80)*30))";
+    let time = |n: u32| match n {
+        0..=39 => n * 17,
+        40..=79 => 680 + (n - 40) * 83,
+        _ => 4000 + (n - 80) * 30,
+    };
+    if std::env::var_os("PF_REAL").is_none() {
+        let runtime = tempfile::tempdir().unwrap();
+        let script = runtime.path().join("ffmpeg");
+        fs::write(
+            &script,
+            r#"#!/bin/sh
+case " $* " in *" h264_nvenc "*) ;; *) exec "$PF_REAL" "$@" ;; esac
+n=$#
+while [ "$n" -gt 0 ]; do
+  a=$1; shift; n=$((n-1))
+  case "$a" in
+    -profile:*|-preset:*|-rc:*|-cq:*|-surfaces:*) shift; n=$((n-1)) ;;
+    h264_nvenc) set -- "$@" mpeg4 ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
+exec "$PF_REAL" "$@"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        let result = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", ME, "--nocapture"])
+            .env("PF_REAL", ffmpeg())
+            .env("PF_FFMPEG", &script)
+            .env("XDG_RUNTIME_DIR", runtime.path())
+            .status()
+            .unwrap();
+        assert!(result.success());
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("vfr.mkv");
+    lavfi(
+        &src,
+        2.0,
+        &format!("color=s=256x144:r=60,{CODE},settb=1/1000,setpts='{TIMES}'"),
+        None,
+        &[
+            "-fps_mode",
+            "passthrough",
+            "-enc_time_base:v",
+            "1/1000",
+            "-c:v",
+            "ffv1",
+        ],
+    );
+    let card = Gpu {
+        api: GpuApi::Nvenc,
+        name: "NVIDIA".into(),
+        device: None,
+    };
+    let cancel = AtomicBool::new(false);
+    let out = convert_with_gpu(
+        &src,
+        Mp4,
+        &Options::default(),
+        &Control::new(&cancel, &|_| {}),
+        HwVideo::On,
+        Some(&card),
+    )
+    .unwrap();
+    let (pts, end, decode_span) = mp4_times(&out.files[0]);
+    assert_eq!(pts.len(), 120);
+    for (n, t) in (0u32..).zip(&pts) {
+        let want = f64::from(time(n)) / 1000.0;
+        assert!((t - want).abs() < 0.001, "kare {n}: {t} ≠ {want}");
+    }
+    // Kaynağın son karesi 60 fps'lik süresini (16 ya da 17 ms) korur.
+    assert!((0.0155..0.0175).contains(&(end - 5.170)), "son: {end}");
+    assert!(decode_span < end - 0.005, "B-kare yok: {decode_span} {end}");
+    // Kimlik ve sıra: her karenin 8 blokluk ikili numarası.
+    let raw = Command::new(ffmpeg())
+        .args(["-v", "error", "-i"])
+        .arg(&out.files[0])
+        .args(["-fps_mode", "passthrough", "-vf"])
+        .arg("scale=8:1:flags=area,format=gray")
+        .args(["-f", "rawvideo", "-"])
+        .output()
+        .unwrap()
+        .stdout;
+    let seen: Vec<u32> = raw
+        .chunks(8)
+        .map(|c| (0..8).map(|i| u32::from(c[i] > 127) << i).sum())
+        .collect();
+    assert_eq!(seen, (0..120).collect::<Vec<u32>>());
 }
 
 #[test]
@@ -1160,6 +1492,10 @@ fn damaged_video_fails_and_leaves_nothing() {
             Ok(o) => {
                 info(&o.files[0]);
             }
+            // Kopya denemesi bozulursa kodlamaya döner; bileşensiz bu `needsH264`dür.
+            Err(ConvertError::NeedsH264) if to == Mp4 && !h264() => {
+                atlandi!(kismi, "yarım MKV → MP4 kodlama yedeği");
+            }
             Err(e) => assert_eq!(e, ConvertError::Decode, "{to:?}"),
         }
     }
@@ -1182,6 +1518,225 @@ fn file_name_starting_with_dash() {
     let out = run(&src, Gif).unwrap();
     assert_eq!(out.files[0], d.path().join("-y -i.gif"));
     assert_eq!(files_in(d.path()), ["-y -i.gif", "-y -i.mkv", "-y -i.mp4"]);
+}
+
+// --- İsteğe bağlı H.264 bileşeni (OpenH264; `docs/OPENH264-ARCHITECTURE.md` §3.4) ---------
+
+/// Bileşensiz: H.264 CPU kodlaması gereken her rota `needsH264` verir, kaynağa dokunmaz, geçici
+/// ya da yarım dosya bırakmaz. H.264 kodlaması gerekmeyen rotalar (VP9, GIF, MPEG-4, ses,
+/// M4A, akış kopyası) bileşensiz çalışır.
+#[cfg(not(windows))]
+#[test]
+fn h264_routes_need_the_component_and_others_do_not() {
+    let d = tempfile::tempdir().unwrap();
+    let webm = fixture(d.path(), "clip.webm");
+    let avi = fixture(d.path(), "clip.avi");
+    let mp4 = fixture(d.path(), "clip.mp4");
+    let mpeg4_mkv = chaptered_mkv(d.path(), "mpeg4", ["a", "b"]);
+    let hdr = hdr_patches(d.path(), "pq.mkv", "smpte2084", "ffv1", 1);
+    let originals: Vec<(PathBuf, Vec<u8>)> = [&webm, &avi, &mp4, &mpeg4_mkv, &hdr]
+        .iter()
+        .map(|p| (p.to_path_buf(), fs::read(p).unwrap()))
+        .collect();
+    let before = files_in(d.path());
+    for (src, to) in [
+        (&webm, Mp4),
+        (&webm, Mov),
+        (&avi, Mp4),
+        (&avi, Mov),
+        (&mpeg4_mkv, Mp4),
+        (&mpeg4_mkv, Mov),
+        (&hdr, Mp4),
+        (&hdr, Mov),
+    ] {
+        let r = run_without_h264(src, to);
+        assert_eq!(
+            r,
+            Err(ConvertError::NeedsH264),
+            "{} → {to:?}",
+            src.display()
+        );
+        assert_eq!(r.unwrap_err().code(), "needsH264");
+        assert_eq!(files_in(d.path()), before, "{} → {to:?}", src.display());
+    }
+    // Başka bir çıktı klasörüne de hiçbir şey yazılmaz.
+    let out = tempfile::tempdir().unwrap();
+    let opts = Options {
+        out_dir: Some(out.path().to_path_buf()),
+        ..Options::default()
+    };
+    let cancel = AtomicBool::new(false);
+    assert_eq!(
+        convert(&webm, Mp4, &opts, &Control::new(&cancel, &|_| {})),
+        Err(ConvertError::NeedsH264)
+    );
+    assert!(files_in(out.path()).is_empty());
+
+    for (src, to, video) in [
+        (&mp4, Webm, Some("vp9")),
+        (&mp4, Gif, Some("gif")),
+        (&mp4, Avi, Some("mpeg4")),
+        (&mp4, Mp3, None),
+        (&mp4, M4a, None),
+        (&mp4, Mkv, Some("h264")),
+        (&webm, Mkv, Some("vp9")),
+        (&avi, Mkv, Some("mpeg4")),
+    ] {
+        let o = run_without_h264(src, to)
+            .unwrap_or_else(|e| panic!("{} → {to:?}: {e:?}", src.display()));
+        assert_eq!(info(&o.files[0]).video.as_deref(), video, "{to:?}");
+        fs::remove_file(&o.files[0]).unwrap();
+    }
+    // H.264 kaynağın MKV'ye kopyası kaynakla bit bit aynı (kodlama yok).
+    let o = run_without_h264(&mp4, Mkv).unwrap();
+    assert_eq!(packet_md5(&mp4, "0:v"), packet_md5(&o.files[0], "0:v"));
+    fs::remove_file(&o.files[0]).unwrap();
+    // Küçük resimler (kare çıkarma) bileşen istemez.
+    assert!(pf_convert::thumbnail(&webm).is_some());
+    for (p, b) in originals {
+        assert!(fs::read(&p).unwrap() == b, "{} değişti", p.display());
+    }
+    assert_eq!(files_in(d.path()), before);
+}
+
+/// Bileşenle: MP4 çıktısı H.264 High, her kare var, süre kaynağınki.
+#[test]
+fn h264_component_encodes_high_profile_with_every_frame() {
+    if !h264() {
+        atlandi!(tam, "bileşenle H.264 High kodlaması");
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    let src = fixture(d.path(), "clip.webm");
+    let frames = info(&src).frames;
+    assert!(frames > 0);
+    for to in [Mp4, Mov] {
+        let out = run(&src, to).unwrap_or_else(|e| panic!("{to:?}: {e:?}"));
+        let i = info(&out.files[0]);
+        assert_eq!(i.video.as_deref(), Some("h264"), "{to:?}\n{}", i.dump);
+        assert!(i.dump.contains("(High)"), "{to:?}\n{}", i.dump);
+        assert_eq!(i.frames, frames, "{to:?}");
+        assert!(close(i.duration, 2.0, 0.1), "{to:?}: {}", i.duration);
+    }
+    assert!(files_in(d.path()).iter().all(|n| !n.ends_with(".tmp")));
+}
+
+/// Bileşenin dosya tanıtıcısı ve `PF_OPENH264_FD` yalnızca libopenh264 kullanan ffmpeg
+/// çağrısına gider; çözümleme, GIF, VP9, MPEG-4, ses, kopya ve küçük resim çağrılarına gitmez.
+/// Bileşensiz H.264 rotasında libopenh264'lü bir ffmpeg hiç başlatılmaz.
+///
+/// Sınanan ffmpeg'in önüne her çağrıyı günlüğe yazan bir kabuk betiği konur (gerçek ffmpeg'i
+/// `exec` eder). `PF_FFMPEG` süreç geneli olduğundan test kendini ayrı süreçte çalıştırır.
+#[cfg(all(target_os = "linux", debug_assertions))]
+#[test]
+fn h264_component_fd_goes_only_to_libopenh264_calls() {
+    use std::os::unix::fs::PermissionsExt;
+    if std::env::var_os("PF_FD_TEST_LOG").is_none() {
+        let d = tempfile::tempdir().unwrap();
+        let script = d.path().join("ffmpeg");
+        let log = d.path().join("cagrilar.log");
+        fs::write(
+            &script,
+            r#"#!/bin/sh
+case " $* " in *" libopenh264 "*) h=1 ;; *) h=0 ;; esac
+m=0
+for f in /proc/$$/fd/*; do
+  case "$(readlink "$f")" in /memfd:pf-openh264*) m=1 ;; esac
+done
+echo "h264=$h env=${PF_OPENH264_FD-yok} memfd=$m" >> "$PF_FD_TEST_LOG"
+exec "$PF_FD_TEST_REAL" "$@"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "h264_component_fd_goes_only_to_libopenh264_calls",
+                "--test-threads=1",
+                "--nocapture",
+            ])
+            .env("PF_FD_TEST_LOG", &log)
+            .env("PF_FD_TEST_REAL", ffmpeg())
+            .env("PF_FFMPEG", &script)
+            // Dışarıdan gelen bir değer çocuklara sızmamalı (yalnızca bizimki gider).
+            .env("PF_OPENH264_FD", "0")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{stderr}"
+        );
+        // Alt sürecin atlama iletisi görünür kalsın.
+        for l in stderr.lines().filter(|l| l.starts_with("ATLANDI")) {
+            use std::io::Write as _;
+            let _ = writeln!(std::io::stderr(), "{l}");
+        }
+        return;
+    }
+    let log = PathBuf::from(std::env::var_os("PF_FD_TEST_LOG").unwrap());
+    let calls = || -> Vec<String> {
+        fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    };
+    let d = tempfile::tempdir().unwrap();
+    let webm = fixture(d.path(), "clip.webm");
+    let mp4 = fixture(d.path(), "clip.mp4");
+
+    // Bileşensiz H.264 rotası: yalnızca çözümleme çağrısı; libopenh264'lü çağrı yok.
+    assert_eq!(run_without_h264(&webm, Mp4), Err(ConvertError::NeedsH264));
+    let c = calls();
+    assert!(!c.is_empty());
+    assert!(c.iter().all(|l| l == "h264=0 env=yok memfd=0"), "{c:?}");
+    fs::remove_file(&log).unwrap();
+
+    let Some(codec) = codec() else {
+        atlandi!(
+            kismi,
+            "bileşen tanıtıcısının yalnızca libopenh264'e gitmesi"
+        );
+        return;
+    };
+    // Bileşen yüklüyken (memfd bu süreçte açık) H.264'süz çağrılar.
+    let opts = with_h264();
+    let cancel = AtomicBool::new(false);
+    for (src, to) in [
+        (&mp4, Webm),
+        (&mp4, Gif),
+        (&mp4, Avi),
+        (&mp4, Mp3),
+        (&mp4, M4a),
+        (&mp4, Mkv),
+    ] {
+        convert(src, to, &opts, &Control::new(&cancel, &|_| {}))
+            .unwrap_or_else(|e| panic!("{to:?}: {e:?}"));
+    }
+    assert!(pf_convert::thumbnail(&mp4).is_some());
+    let c = calls();
+    assert!(c.len() >= 8, "{c:?}");
+    assert!(c.iter().all(|l| l == "h264=0 env=yok memfd=0"), "{c:?}");
+    fs::remove_file(&log).unwrap();
+
+    // H.264 kodlaması: çözümleme çağrısına gitmez, kodlama çağrısına gider.
+    let out = convert(&webm, Mp4, &opts, &Control::new(&cancel, &|_| {})).unwrap();
+    // (Günlük, testin kendi ffmpeg çağrısından (`info`) önce okunur.)
+    let c = calls();
+    assert_eq!(info(&out.files[0]).video.as_deref(), Some("h264"));
+    let fd = std::os::fd::AsRawFd::as_raw_fd(&std::os::fd::AsFd::as_fd(&*codec));
+    assert!(
+        c.iter().any(|l| *l == format!("h264=1 env={fd} memfd=1")),
+        "{c:?}"
+    );
+    assert!(
+        c.iter()
+            .all(|l| l == "h264=0 env=yok memfd=0" || *l == format!("h264=1 env={fd} memfd=1")),
+        "{c:?}"
+    );
 }
 
 /// `PF_FFMPEG` var olmayan bir dosyayı gösterirken: `missingComponent`, arkada dosya yok.
@@ -1248,6 +1803,7 @@ fn missing_ffmpeg_gives_missing_component() {
 
 /// `settings.rs`: `H264_OPTIONS` içindeki QP alt ve üst sınırı.
 const H264_QP_MIN: i64 = 24;
+#[cfg(not(windows))]
 const H264_QP_MAX: i64 = 30;
 
 /// Video akışının başlık sözdizimi öğeleri, sırayla: (ad, değer).
@@ -1335,7 +1891,7 @@ fn slice_qps(h: &[(String, i64)]) -> Vec<i64> {
 #[test]
 fn h264_high_profile_qp_floor_and_4s_keyframes() {
     if !h264() {
-        eprintln!("ATLANDI (H.264 kodlayıcı libopenh264 yok): H.264 ayar testi");
+        atlandi!(tam, "H.264 ayar testi");
         return;
     }
     let d = tempfile::tempdir().unwrap();
@@ -1347,12 +1903,23 @@ fn h264_high_profile_qp_floor_and_4s_keyframes() {
         let out = run(&src, to).unwrap();
         let h = headers(&out.files[0]);
         // High profil (CABAC): OpenH264'ün varsayılanı Constrained Baseline'dır.
-        assert_eq!(values(&h, "profile_idc"), [100], "{to:?}");
-        assert_eq!(values(&h, "entropy_coding_mode_flag"), [1], "{to:?}");
+        // Başlık akış içinde yinelenebilir (Windows'un kodlayıcısı): hepsi aynı olmalı.
+        let one = |k| {
+            let mut v = values(&h, k);
+            if cfg!(windows) {
+                v.dedup();
+            }
+            v
+        };
+        assert_eq!(one("profile_idc"), [100], "{to:?}");
+        assert_eq!(one("entropy_coding_mode_flag"), [1], "{to:?}");
         let mut qps = slice_qps(&h);
         assert_eq!(qps.len(), 250, "{to:?}: kare atlanmamalı");
-        qps.dedup();
-        assert_eq!(qps, [H264_QP_MIN], "{to:?}");
+        // QP sınırları libopenh264'ün ayarıdır.
+        if !cfg!(windows) {
+            qps.dedup();
+            assert_eq!(qps, [H264_QP_MIN], "{to:?}");
+        }
         // IDR (NAL türü 5) her 4 sn'de bir.
         let idr = values(&h, "nal_unit_type")
             .iter()
@@ -1362,10 +1929,11 @@ fn h264_high_profile_qp_floor_and_4s_keyframes() {
     }
 }
 
+#[cfg(not(windows))]
 #[test]
 fn h264_qp_ceiling_bounds_hard_content() {
     if !h264() {
-        eprintln!("ATLANDI (H.264 kodlayıcı libopenh264 yok): H.264 ayar testi");
+        atlandi!(tam, "H.264 ayar testi");
         return;
     }
     let d = tempfile::tempdir().unwrap();
@@ -1469,7 +2037,7 @@ fn patch_colors(path: &Path) -> Vec<[u8; 3]> {
     assert_eq!(o.stdout.len(), w * h * 3, "{}", path.display());
     (0..6)
         .map(|k| {
-            let at = ((h / 2) * w + 16 + 32 * k) * 3;
+            let at = ((h / 2) * w + w * (1 + 2 * k) / 12) * 3;
             [o.stdout[at], o.stdout[at + 1], o.stdout[at + 2]]
         })
         .collect()
@@ -1537,10 +2105,16 @@ fn hdr_pq_and_hlg_are_tone_mapped_for_every_target() {
             if to == from {
                 continue;
             }
-            let ctx = format!("{} → {to:?}", src.display());
+            let ctx = format!(
+                "{} → {to:?}",
+                src.file_name().unwrap_or_default().to_string_lossy()
+            );
             let r = run(src, to);
-            if matches!(to, Mp4 | Mov | Mkv) && !h264() {
-                assert_eq!(r, Err(ConvertError::MissingComponent), "{ctx}");
+            // ProRes MKV'ye kodlanmadan kopyalanır; diğer H.264 hedefleri bileşen ister.
+            let needs_h264 = matches!(to, Mp4 | Mov | Mkv) && !(from == Mov && to == Mkv);
+            if needs_h264 && !h264() {
+                assert_eq!(r, Err(ConvertError::NeedsH264), "{ctx}");
+                atlandi!(kismi, "{ctx}");
                 continue;
             }
             let out = r.unwrap_or_else(|e| panic!("{ctx}: {e:?}"));
@@ -1551,7 +2125,9 @@ fn hdr_pq_and_hlg_are_tone_mapped_for_every_target() {
                 continue;
             }
             assert_sdr(&i, &ctx);
-            assert_eq!((i.width, i.height), (192, 32), "{ctx}");
+            // Windows'un H.264 kodlayıcısı 32 piksellik kenarı kabul etmez: iki katına büyür.
+            let k = if cfg!(windows) && needs_h264 { 2 } else { 1 };
+            assert_eq!((i.width, i.height), (192 * k, 32 * k), "{ctx}");
             assert!(close(i.duration, 2.0, 0.15), "{ctx}: {}", i.duration);
             if to != Gif {
                 // Renk etiketi BT.709 (AVI renk bilgisi taşımaz).
@@ -1695,14 +2271,12 @@ static GPU_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn gpu_falls_back_and_leaves_no_partial_files() {
     let _guard = GPU_TEST.lock().unwrap_or_else(|e| e.into_inner());
     use pf_convert::{convert_with_gpu, Gpu, GpuApi, HwVideo};
-    if !h264() {
-        return;
-    }
     let absent = Gpu {
         api: GpuApi::Vaapi,
         device: Some("/dev/dri/renderD99999".into()),
         name: "yok".into(),
     };
+    // 96×96 GPU eşiğinin altında (doğrudan CPU); 320×240'ta GPU denenir ve başarısız olur.
     for size in ["96x96", "320x240"] {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("in.avi");
@@ -1714,16 +2288,49 @@ fn gpu_falls_back_and_leaves_no_partial_files() {
             &["-c:v", "mpeg4"],
         );
         let cancel = AtomicBool::new(false);
-        let out = convert_with_gpu(
+        // Bileşensiz: GPU başarısız olunca CPU'ya dönülemez, `needsH264` (döngü yok), dosya yok.
+        let gpu_calls = std::sync::atomic::AtomicUsize::new(0);
+        let gpu_started = || {
+            gpu_calls.fetch_add(1, Ordering::SeqCst);
+        };
+        let ctl = Control {
+            cancel: &cancel,
+            progress: &|_| {},
+            gpu_started: &gpu_started,
+            gpu_waiting: &|| {},
+            dir_created: &|_| {},
+        };
+        let r = convert_with_gpu(
             &src,
             Mp4,
             &Options::default(),
+            &ctl,
+            HwVideo::On,
+            Some(&absent),
+        );
+        if cfg!(windows) {
+            // Bileşen gerekmez: kart çalışmayınca iş CPU'da biter.
+            fs::remove_file(&r.unwrap().files[0]).unwrap();
+        } else {
+            assert_eq!(r, Err(ConvertError::NeedsH264), "{size}");
+        }
+        assert_eq!(files_in(dir.path()), ["in.avi"], "{size}");
+        assert!(gpu_calls.load(Ordering::SeqCst) <= 1, "{size}");
+        if !h264() {
+            atlandi!(kismi, "GPU → CPU geri dönüşü {size}");
+            continue;
+        }
+        let out = convert_with_gpu(
+            &src,
+            Mp4,
+            &with_h264(),
             &Control::new(&cancel, &|_| {}),
             HwVideo::On,
             Some(&absent),
         )
         .unwrap();
         assert!(out.files[0].is_file());
+        assert_eq!(info(&out.files[0]).video.as_deref(), Some("h264"));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 }
@@ -1733,9 +2340,12 @@ fn gpu_real_encoder() {
     let _guard = GPU_TEST.lock().unwrap_or_else(|e| e.into_inner());
     use pf_convert::{convert_with_gpu, probe_gpu, HwVideo};
     if std::env::var("PF_TEST_GPU").as_deref() != Ok("1") {
+        atlandi!(@ "PF_TEST_GPU", "tam", "gerçek GPU kodlaması");
         return;
     }
-    let gpu = probe_gpu(&ffmpeg()).expect("GPU bulunamadı");
+    let gpu = probe_gpu(&ffmpeg())
+        .expect("GPU yuvası alınamadı")
+        .expect("GPU bulunamadı");
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("in.avi");
     lavfi(&src, 1.0, "testsrc2=s=640x360", None, &["-c:v", "mpeg4"]);
@@ -1783,10 +2393,16 @@ fn gpu_midstream_failure_restarts_and_cancel_stops() {
 for arg do last=$arg; done
 case " $* " in
   *" h264_nvenc "*)
+    [ -z "${PF_OPENH264_FD+x}" ] || exit 7
     echo yarım > "${last#file:}"
     printf 'frame=12\nout_time_us=500000\nprogress=continue\n'
     exit 1 ;;
   *" libopenh264 "*)
+    # Bileşen yalnızca bu çağrıya devredilir: ortamda ve açık dosya tanıtıcısı olarak.
+    case "$(readlink "/proc/$$/fd/${PF_OPENH264_FD:-yok}")" in
+      /memfd:*) ;;
+      *) echo "Unable to create encoder" >&2; exit 1 ;;
+    esac
     echo tam > "${last#file:}"
     printf 'frame=25\nout_time_us=1000000\nprogress=end\n' ;;
   *)
@@ -1814,6 +2430,26 @@ esac
         name: "NVIDIA".into(),
         device: None,
     };
+    // Bileşensiz: GPU yarıda kalınca `needsH264`; CPU denemesi açılmaz, yarım dosya silinir.
+    {
+        let d = tempfile::tempdir().unwrap();
+        let src = fixture(d.path(), "clip.avi");
+        let cancel = AtomicBool::new(false);
+        let result = convert_with_gpu(
+            &src,
+            Mp4,
+            &Options::default(),
+            &Control::new(&cancel, &|_| {}),
+            HwVideo::On,
+            Some(&card),
+        );
+        assert_eq!(result, Err(ConvertError::NeedsH264));
+        assert_eq!(files_in(d.path()), ["clip.avi"]);
+    }
+    if !h264() {
+        atlandi!(kismi, "GPU yarıda kalınca CPU'da yeniden başlama");
+        return;
+    }
     for stop in [false, true] {
         let d = tempfile::tempdir().unwrap();
         let src = fixture(d.path(), "clip.avi");
@@ -1828,7 +2464,7 @@ esac
         let result = convert_with_gpu(
             &src,
             Mp4,
-            &Options::default(),
+            &with_h264(),
             &Control::new(&cancel, &progress),
             HwVideo::On,
             Some(&card),
@@ -1895,6 +2531,7 @@ fn gpu_readonly_out_dir_does_not_start_gpu_or_retry() {
         cancel: &cancel,
         progress: &progress,
         gpu_started: &gpu_started,
+        gpu_waiting: &|| {},
         dir_created: &|_| {},
     };
     let card = Gpu {
@@ -1928,6 +2565,7 @@ fn gpu_readonly_out_dir_does_not_start_gpu_or_retry() {
 fn gpu_4k_tenbit_stays_within_memory_margin() {
     let _guard = GPU_TEST.lock().unwrap_or_else(|e| e.into_inner());
     if std::env::var("PF_TEST_GPU").as_deref() != Ok("1") {
+        atlandi!(@ "PF_TEST_GPU", "tam", "4K 10 bit GPU bellek payı");
         return;
     }
     use pf_convert::{convert_with_gpu, probe_gpu, HwVideo};
@@ -1935,7 +2573,9 @@ fn gpu_4k_tenbit_stays_within_memory_margin() {
     if let Some(src_path) = std::env::var_os("PF_TEST_4K_MEM_SRC") {
         let src = PathBuf::from(src_path);
         let out_dir = PathBuf::from(std::env::var_os("PF_TEST_4K_MEM_OUT").unwrap());
-        let gpu = probe_gpu(&ffmpeg()).expect("PF_TEST_GPU=1 iken GPU bulunamadı");
+        let gpu = probe_gpu(&ffmpeg())
+            .expect("GPU yuvası alınamadı")
+            .expect("PF_TEST_GPU=1 iken GPU bulunamadı");
         let out = convert_with_gpu(
             &src,
             Mp4,

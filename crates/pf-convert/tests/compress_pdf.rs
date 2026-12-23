@@ -12,7 +12,7 @@ use std::time::Duration;
 use image::{DynamicImage, GrayImage, Rgb, RgbImage};
 use lopdf::{Document, Object, ObjectId};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
-use pf_convert::{compress, CompressOutput, Control, ConvertError, Method};
+use pf_convert::{compress, compress_with, CompressOutput, Control, ConvertError, Method};
 use pf_core::{detect, Format};
 
 const BUDGET: Duration = Duration::from_secs(20);
@@ -25,6 +25,19 @@ fn run(src: &Path, max: u64, out_dir: Option<&Path>) -> Result<CompressOutput, C
         max,
         out_dir,
         BUDGET,
+        &Control::new(&cancel, &|_| {}),
+    )
+}
+
+fn run_keep(src: &Path, max: u64, keep: bool) -> Result<CompressOutput, ConvertError> {
+    let cancel = AtomicBool::new(false);
+    compress_with(
+        src,
+        None,
+        max,
+        None,
+        BUDGET,
+        keep,
         &Control::new(&cancel, &|_| {}),
     )
 }
@@ -495,9 +508,13 @@ fn page_images(doc: &Document) -> Vec<Vec<ObjectId>> {
 }
 
 /// Kaynak ile sonuç arasında resimler dışında hiçbir şeyin değişmediğini sınar: sayfa sayısı,
-/// içerik akışları (metin katmanı), metin, yer imleri, bağlantılar, form alanları, bilgi
-/// sözlüğü, sayfa boyları.
+/// içerik akışları (metin katmanı), metin, yer imleri, bağlantılar, form alanları, sayfa boyları.
+/// Bilgi sözlüğü varsayılanda (metadata koruma kapalı) atılır.
 fn assert_same_document(before: &Document, after: &Document) {
+    assert_same_document_keeping(before, after, false);
+}
+
+fn assert_same_document_keeping(before: &Document, after: &Document, keep: bool) {
     assert_eq!(before.get_pages().len(), after.get_pages().len());
     assert_eq!(contents(before), contents(after), "içerik akışları değişti");
     let pages: Vec<u32> = (1..=before.get_pages().len() as u32).collect();
@@ -507,10 +524,15 @@ fn assert_same_document(before: &Document, after: &Document) {
         "metin katmanı değişti"
     );
     let info = |d: &Document| {
-        let id = d.trailer.get(b"Info").unwrap().as_reference().unwrap();
-        d.get_dictionary(id).unwrap().clone()
+        let id = d.trailer.get(b"Info").ok()?.as_reference().ok()?;
+        d.get_dictionary(id).ok().cloned()
     };
-    assert_eq!(info(before), info(after), "bilgi sözlüğü değişti");
+    if keep {
+        assert_eq!(info(before), info(after), "bilgi sözlüğü değişti");
+    } else {
+        assert!(info(before).is_some());
+        assert_eq!(info(after), None, "bilgi sözlüğü atılmadı");
+    }
     let outlines = |d: &Document| {
         let o = d.catalog().unwrap().get(b"Outlines").unwrap();
         let o = d.get_dictionary(o.as_reference().unwrap()).unwrap();
@@ -555,6 +577,160 @@ fn assert_same_document(before: &Document, after: &Document) {
             .collect()
     };
     assert_eq!(boxes(before), boxes(after));
+}
+
+/// Belgenin bütün nesnelerinin metni: sözlükler ve (açılmış) akış içerikleri. Nesne akışlarındaki
+/// nesneler `lopdf` tarafından zaten ayrı nesne olarak okunur.
+fn all_objects_text(doc: &Document) -> Vec<u8> {
+    let mut out = format!("{:?}", doc.trailer).into_bytes();
+    for o in doc.objects.values() {
+        match o {
+            Object::Stream(s) => {
+                out.extend(format!("{:?}", s.dict).bytes());
+                out.extend(
+                    s.decompressed_content()
+                        .unwrap_or_else(|_| s.content.clone()),
+                );
+            }
+            o => out.extend(format!("{o:?}").bytes()),
+        }
+    }
+    out
+}
+
+fn has(hay: &[u8], m: &str) -> bool {
+    hay.windows(m.len()).any(|w| w == m.as_bytes())
+}
+
+/// Taranmış belgenin kişisel izleri: bilgi sözlüğü (yazar, üretici, tarihler, özel anahtar), XMP,
+/// sayfanın uygulama verisi (`PieceInfo`) ve gömülü JPEG'in EXIF'i. Varsayılanda hiçbiri çıktıya
+/// geçmez; sayfa sayısı, metin, resim pikselleri (kayıpsız yolda) aynı kalır. Koruma açıkken kalır.
+#[test]
+fn pdf_metadata_is_removed_unless_asked() {
+    let d = tempfile::tempdir().unwrap();
+    let bytes = build(&Spec {
+        pages: vec![
+            Pic::Color {
+                w: 400,
+                h: 500,
+                seed: 31,
+            },
+            Pic::Raw {
+                w: 400,
+                h: 500,
+                seed: 32,
+            },
+        ],
+        raw_content: true,
+        ..Default::default()
+    });
+    let mut doc = Document::load_mem(&bytes).unwrap();
+    let info_id = doc.trailer.get(b"Info").unwrap().as_reference().unwrap();
+    let info = doc.get_dictionary_mut(info_id).unwrap();
+    info.set("Author", Object::string_literal("GIZLI-YAZAR"));
+    info.set("Producer", Object::string_literal("GIZLI-URETICI"));
+    info.set("Creator", Object::string_literal("GIZLI-OLUSTURAN"));
+    info.set("CreationDate", Object::string_literal("D:19990909090909Z"));
+    info.set("GizliIz", Object::string_literal("GIZLI-OZEL"));
+    let xmp = lopdf::Stream::new(
+        lopdf::dictionary! { "Type" => "Metadata", "Subtype" => "XML" },
+        b"<x:xmpmeta><dc:creator>GIZLI-XMP</dc:creator></x:xmpmeta>".to_vec(),
+    );
+    let xmp_id = doc.add_object(xmp);
+    doc.catalog_mut().unwrap().set("Metadata", xmp_id);
+    let first_page = *doc.get_pages().get(&1).unwrap();
+    doc.get_dictionary_mut(first_page)
+        .unwrap()
+        .set("PieceInfo", {
+            let mut app = lopdf::Dictionary::new();
+            app.set("LastModified", Object::string_literal("D:19990909"));
+            app.set("Private", Object::string_literal("GIZLI-PIECE"));
+            let mut piece = lopdf::Dictionary::new();
+            piece.set("Uygulama", app);
+            piece
+        });
+    // Gömülü JPEG'e (DCT) EXIF bölümü.
+    let jpeg_id = page_images(&doc)[0][0];
+    let jpeg_pixels = |doc: &Document| {
+        let s = doc.get_object(jpeg_id).unwrap().as_stream().unwrap();
+        image::load_from_memory(&s.content)
+            .unwrap()
+            .to_rgb8()
+            .into_raw()
+    };
+    {
+        let s = doc
+            .get_object_mut(jpeg_id)
+            .unwrap()
+            .as_stream_mut()
+            .unwrap();
+        let mut c = s.content[..2].to_vec();
+        let body = b"Exif\0\0GIZLI-EXIF";
+        c.extend([0xFF, 0xE1]);
+        c.extend(((body.len() + 2) as u16).to_be_bytes());
+        c.extend(body);
+        c.extend(&s.content[2..]);
+        s.set_content(c);
+    }
+    let mut src_bytes = Vec::new();
+    doc.save_to(&mut src_bytes).unwrap();
+    let src = put(d.path(), "kisisel.pdf", &src_bytes);
+    let before = Document::load_mem(&src_bytes).unwrap();
+    let marks = [
+        "GIZLI-YAZAR",
+        "GIZLI-URETICI",
+        "GIZLI-OLUSTURAN",
+        "19990909",
+        "GIZLI-OZEL",
+        "GIZLI-XMP",
+        "GIZLI-PIECE",
+        "GIZLI-EXIF",
+    ];
+    let all = all_objects_text(&before);
+    for m in marks {
+        assert!(has(&all, m), "kaynakta {m} yok");
+    }
+
+    // Kayıpsız yol (sıkıştırmasız içerik ve ham resim yeniden paketlenir).
+    let o = run_keep(&src, src_bytes.len() as u64 - 1, false).unwrap();
+    assert_eq!(o.method, Method::Lossless);
+    let out = fs::read(&o.file).unwrap();
+    let after = Document::load_mem(&out).unwrap();
+    let all = all_objects_text(&after);
+    for m in marks {
+        assert!(!has(&all, m), "varsayılanda {m} kaldı");
+        assert!(!has(&out, m), "varsayılanda {m} dosyada");
+    }
+    assert_same_document(&before, &after);
+    assert!(after.catalog().unwrap().get(b"Metadata").is_err());
+    assert_eq!(
+        jpeg_pixels(&before),
+        jpeg_pixels(&after),
+        "JPEG pikselleri değişti"
+    );
+    fs::remove_file(&o.file).unwrap();
+
+    // Kayıplı yol.
+    let o = run_keep(&src, src_bytes.len() as u64 / 3, false).unwrap();
+    assert_ne!(o.method, Method::Lossless);
+    let out = fs::read(&o.file).unwrap();
+    let after = Document::load_mem(&out).unwrap();
+    let all = all_objects_text(&after);
+    for m in marks {
+        assert!(!has(&all, m), "kayıplı: varsayılanda {m} kaldı");
+    }
+    assert_eq!(after.get_pages().len(), 2);
+    fs::remove_file(&o.file).unwrap();
+
+    // Koruma açıkken bilgi sözlüğü, XMP ve EXIF kalır.
+    let o = run_keep(&src, src_bytes.len() as u64 - 1, true).unwrap();
+    let after = Document::load_mem(&fs::read(&o.file).unwrap()).unwrap();
+    assert_same_document_keeping(&before, &after, true);
+    let all = all_objects_text(&after);
+    for m in marks {
+        assert!(has(&all, m), "koruma açıkken {m} yok");
+    }
+    assert_eq!(fs::read(&src).unwrap(), src_bytes, "kaynak değişti");
 }
 
 /// Sonucun her sayfasını kaynakla karşılaştırır (pf_convert ile PNG'ye çizip): sayfalar

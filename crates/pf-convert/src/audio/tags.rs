@@ -1,4 +1,6 @@
-//! Temel etiketler (ad, sanatçı, albüm, kapak …): kaynaktan okunur, çıktıya yazılır.
+//! Temel etiketler (ad, sanatçı, albüm, kapak …): kaynaktan okunur; yalnızca kullanıcı metadata
+//! korumayı açtıysa (`Options::keep_metadata`, gelişmiş mod) çıktıya yazılır. Varsayılanda yalnızca
+//! oynatma için gereken teknik alan (kanal düzeni, [`Tags::technical_only`]) kalır.
 //!
 //! Yalnızca her biçimde karşılığı olan alanlar taşınır; geri kalanı (ReplayGain, MusicBrainz
 //! kimlikleri, şarkı sözleri …) bilerek bırakılır: başka bir kodlayıcıyla üretilen seste
@@ -59,6 +61,15 @@ pub(crate) fn read(format: &mut dyn FormatReader, track_id: u32) -> Tags {
 }
 
 impl Tags {
+    /// Kişisel ya da tanımlayıcı her alan (ad, sanatçı, albüm, yorum, tarih, parça/disk, kapak) atılır;
+    /// yalnızca sesin doğru çalınması için gereken kanal düzeni kalır.
+    pub(crate) fn technical_only(&self) -> Tags {
+        Tags {
+            channel_mask: self.channel_mask,
+            ..Tags::default()
+        }
+    }
+
     /// Boş alanları doldurur; önce gelen kazanır (MP3'te ID3v2, sondaki kısaltılmış ID3v1'den
     /// önce okunur).
     fn merge(&mut self, c: &MetadataContainer) {

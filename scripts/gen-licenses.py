@@ -12,6 +12,7 @@ Kullanım:
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -19,7 +20,9 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "THIRD_PARTY_LICENSES.md"
-TARGET_TRIPLE = "x86_64-unknown-linux-gnu"
+TARGET_TRIPLE = os.environ.get("PF_LICENSE_TARGET") or "x86_64-unknown-linux-gnu"
+WINDOWS = "windows" in TARGET_TRIPLE
+SYSTEM = "Windows" if WINDOWS else "Linux"
 
 # İzin verilen ana uygulama (statik Rust + gömülü arayüz) lisans atomları.
 PERMISSIVE_AND_ALLOWED = {
@@ -75,6 +78,20 @@ SIDE_LICENSES = {
     "libva": ("MIT", "https://github.com/intel/libva/blob/master/COPYING"),
     "vkheaders": ("Apache-2.0 OR MIT", "https://github.com/KhronosGroup/Vulkan-Headers/blob/main/LICENSE.md"),
     "nvheaders": ("MIT", "https://github.com/FFmpeg/nv-codec-headers"),
+}
+
+# İsteğe bağlı OpenH264 bileşeni: Cisco'nun resmi ikilisi pakette DAĞITILMAZ; kullanıcı isterse
+# uygulama onu doğrudan Cisco'dan indirir. Pakette yalnızca Cisco'nun ikili lisans metni (bildirim
+# için) ve pf-ffmpeg'e derlenen ara katmanın kullandığı OpenH264 C API başlıklarının BSD-2 lisansı
+# bulunur. Ayrıntı: docs/OPENH264-ARCHITECTURE.md, docs/OPENH264-LICENSING.md.
+OPENH264_COMPONENT = {
+    "version": "2.7.0",
+    "url": "https://ciscobinary.openh264.org/libopenh264-2.7.0-linux64.8.so.bz2",
+    "bz2_sha256": "44ad0dd2c5af2bac84d26f89f2eb4e268708b8739323d15d33837f7221ce4980",
+    "so_sha256": "1522f873a482923c5ec018a4415e1866898197528828c50f90fd300c94620df3",
+    "license_file": "src-tauri/licenses/openh264-BINARY_LICENSE.txt",
+    "license_sha256": "bd9f363c5ea11ef723d0304cddacb5273c43c0e1194097c7a045d05273635418",
+    "license_url": "https://www.openh264.org/BINARY_LICENSE.txt",
 }
 
 APPIMAGE_RUNTIME_TAG = "20251108"
@@ -501,6 +518,16 @@ def extract_copyright_lines(text: str) -> list[str]:
 
 # Üst dizindeki özgün metinler, .crate içindeki .cargo_vcs_info.json revizyonundan.
 WORKSPACE_NOTICES = {
+    "webview2-com-0.39.1": [
+        "edc2caf886175ccaebe86078c9cfe1ae2a187328",
+        "LICENSE",
+        "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"
+    ],
+    "webview2-com-sys-0.39.1": [
+        "edc2caf886175ccaebe86078c9cfe1ae2a187328",
+        "LICENSE",
+        "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"
+    ],
     "alloc-stdlib-0.2.4": [
         "ae42d22078b98549e987d2f03d12df7b984fde47",
         "LICENSE",
@@ -725,12 +752,52 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
             "verified": True,
         })
 
+    # 3b. İsteğe bağlı Cisco OpenH264 bileşeninin lisans metni (ikili pakette yok)
+    bl_raw = (ROOT / OPENH264_COMPONENT["license_file"]).read_bytes()
+    if sha256_bytes(bl_raw) != OPENH264_COMPONENT["license_sha256"]:
+        raise RuntimeError("Cisco OpenH264 BINARY_LICENSE metni değişmiş!")
+    oh_dir = out_dir / "openh264"
+    oh_dir.mkdir(parents=True, exist_ok=True)
+    (oh_dir / "openh264-BINARY_LICENSE.txt").write_bytes(bl_raw)
+    (oh_dir / "README.txt").write_text(
+        "Optional OpenH264 component (not included in this package)\n"
+        "===========================================================\n\n"
+        "Pathfinder packages do not contain Cisco's OpenH264 binary or any OpenH264 encoder code.\n"
+        "pf-ffmpeg contains only a small Pathfinder loader (MIT OR Apache-2.0) compiled against the\n"
+        "OpenH264 C API headers (BSD-2-Clause, see ../ffmpeg/openh264-2.7.0-LICENSE).\n\n"
+        "If you choose to download the component in Settings, Pathfinder fetches Cisco's official\n"
+        f"binary directly from Cisco:\n  {OPENH264_COMPONENT['url']}\n"
+        f"  (.bz2 SHA-256 {OPENH264_COMPONENT['bz2_sha256']},\n"
+        f"   .so SHA-256 {OPENH264_COMPONENT['so_sha256']})\n"
+        "That binary is provided by Cisco under the license in openh264-BINARY_LICENSE.txt\n"
+        f"({OPENH264_COMPONENT['license_url']}).\n\n"
+        "OpenH264 Video Codec provided by Cisco Systems, Inc.\n",
+        encoding="utf-8",
+    )
+    optional_entries = [{
+        "name": "openh264-cisco-binary",
+        "version": OPENH264_COMPONENT["version"],
+        "ecosystem": "c-native",
+        "direct": True,
+        "distribution_class": "optional_user_download",
+        "packages": [],
+        "license_expression": "BSD-2-Clause",
+        "chosen_license": "BSD-2-Clause",
+        "notes": "Not distributed. Downloaded by the user, on request, directly from Cisco; Cisco's BINARY_LICENSE (incl. AVC/H.264 patent terms) applies.",
+        "source_url": OPENH264_COMPONENT["url"],
+        "source_sha256": OPENH264_COMPONENT["bz2_sha256"],
+        "notice_files": ["openh264/openh264-BINARY_LICENSE.txt", "openh264/README.txt"],
+        "notice_sha256": {"openh264/openh264-BINARY_LICENSE.txt": OPENH264_COMPONENT["license_sha256"]},
+        "corresponding_source_required": False,
+        "verified": True,
+    }]
+
     # 4. app/INDEX.md yaz
     idx_lines = [
         "# Bundled Application Third-Party Notices Index",
         "",
         "Verbatim license, copyright, and NOTICE texts collected from the exact distributed",
-        f"Linux `{TARGET_TRIPLE}` frontend packages ({len(bundled_npm)}) and statically linked",
+        f"{SYSTEM} `{TARGET_TRIPLE}` frontend packages ({len(bundled_npm)}) and statically linked",
         f"Rust runtime crates ({len(static_rust)}; {len(dedup_map)} unique notice files preserved).",
         "",
         "## Bundled Frontend & Font Packages (`app/frontend/`)",
@@ -739,7 +806,7 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
         "|---|---|---|---|",
         *frontend_index_rows,
         "",
-        "## Statically Linked Linux Runtime Rust Crates (`app/notices/`)",
+        f"## Statically Linked {SYSTEM} Runtime Rust Crates (`app/notices/`)",
         "",
         "| Crate | Version | Chosen License | Verbatim Notice Files |",
         "|---|---|---|---|",
@@ -820,6 +887,14 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
         for n, v, lic, note in SYSTEM_LIBS
     ]
 
+    if WINDOWS:
+        # Linux paketlerine özgü kayıtlar Windows paketinde yok; paket türü de farklı.
+        appimage_entries, optional_entries, system_entries = [], [], []
+        for r in [*static_rust, *bundled_npm, *sidecar_entries, lame_entry]:
+            if r.get("packages"):
+                r["packages"] = ["setup.exe", "zip"]
+        lame_entry["notice_files"] = [f"ffmpeg/lame-{lame_ver}-COPYING"]
+
     inventory = {
         "schema_version": 1,
         "target": TARGET_TRIPLE,
@@ -834,6 +909,7 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
             "build_or_dev_only": len(build_entries),
             "system_provided": len(system_entries),
             "mpl2_linux_runtime_crates": sum(1 for r in static_rust if r["is_mpl"]),
+            "optional_user_download": len(optional_entries),
         },
         "components": (
             static_rust
@@ -841,6 +917,7 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
             + sidecar_entries
             + [lame_entry]
             + appimage_entries
+            + optional_entries
             + build_entries
             + system_entries
         ),
@@ -868,7 +945,7 @@ def generate_markdown() -> str:
     lines.append("> Bu dosya `scripts/gen-licenses.py --write` ile gerçek Linux `x86_64` dağıtım")
     lines.append("> grafiğinden otomatik üretilir ve CI tarafından denetlenir (`scripts/gen-licenses.py --check`).")
     lines.append("> İkili paketlerde her dağıtılan bileşenin özgün telif/lisans/NOTICE metinleri `licenses/`")
-    lines.append("> dizininde (`licenses/app/INDEX.md`, `licenses/ffmpeg/`, `licenses/lame/`, `licenses/appimage/`,")
+    lines.append("> dizininde (`licenses/app/INDEX.md`, `licenses/ffmpeg/`, `licenses/lame/`, `licenses/openh264/`, `licenses/appimage/`,")
     lines.append("> `licenses/inventory.json`) ve karşılık kaynak bilgileri `SOURCE-OFFER.txt` içinde sunulur.")
     lines.append("")
     lines.append("Pathfinder kaynak kodu **MIT** (`LICENSE-MIT`) veya **Apache-2.0** (`LICENSE-APACHE`)")
@@ -881,7 +958,8 @@ def generate_markdown() -> str:
     lines.append("|---|---:|---|---|")
     lines.append(f"| 1. Ana uygulamaya statik bağlanan Rust/yerel kod | {len(static_rust)} | `.tar.gz`, `AppImage`, `.deb` | `cargo tree --target {TARGET_TRIPLE} -e normal` (proc-macro hariç) |")
     lines.append(f"| 2. Tauri arayüzüne gömülen JS/CSS/fontlar | {len(bundled_npm)} | `.tar.gz`, `AppImage`, `.deb` | React, React DOM, IBM Plex Sans (OFL-1.1), i18next, Tauri API |")
-    lines.append(f"| 3. Ayrı yan ikili `pf-ffmpeg` bileşenleri | {len(ff_bundled)} | `.tar.gz`, `AppImage`, `.deb` | Yamasız FFmpeg 9.1 (LGPL-2.1+) + statik kodlayıcı/çözücüler |")
+    ff_patches = len(list((ROOT / "scripts/ffmpeg/patches").glob("*.patch")))
+    lines.append(f"| 3. Ayrı yan ikili `pf-ffmpeg` bileşenleri | {len(ff_bundled)} | `.tar.gz`, `AppImage`, `.deb` | FFmpeg 9.1 (LGPL-2.1+), henüz sürüme girmemiş {ff_patches} upstream düzeltmesiyle (`scripts/ffmpeg/patches`) + statik kodlayıcı/çözücüler |")
     lines.append("| 4. Ayrı yüklenen `libmp3lame.so.0` | 1 | `.tar.gz`, `AppImage`, `.deb` | Yamasız LAME 4.1 (LGPL-2.0+), `dlopen` ile dinamik yüklenir |")
     lines.append(f"| 5. AppImage çalışma zamanı ve statik kütüphaneleri | {len(APPIMAGE_LICENSE_FILES)} | Yalnızca `AppImage` | `type2-runtime` {APPIMAGE_RUNTIME_TAG} + musl, libfuse 3.15.0 (LGPL-2.1), squashfuse, zstd, zlib, mimalloc |")
     lines.append(f"| 6. Yalnızca derleme/test/diğer hedef araçları | {len(cargo_build) + len(npm_build) + len(ff_build)} | Dağıtılmaz | proc-macro, build/dev crate'ler, npm devDependencies (`lightningcss` vb.), `meson`/`ninja` |")
@@ -903,9 +981,16 @@ def generate_markdown() -> str:
     lines.append("| Bileşen | Sürüm | Lisans | Üst Kaynak | Arşiv SHA-256 |")
     lines.append("|---|---|---|---|---|")
     for name, ver, lic, url, sha in ff_bundled:
-        lines.append(f"| `{name}` | `{ver}` | {lic} | {url} | `{sha[:16]}…` |")
+        shown = f"{lic} (yalnızca C API başlıkları / headers only)" if name == "openh264" else lic
+        lines.append(f"| `{name}` | `{ver}` | {shown} | {url} | `{sha[:16]}…` |")
     lines.append("")
-    lines.append("> **OpenH264 patent notu:** `openh264` kaynak kodu BSD-2-Clause altında lisanslıdır; ancak Cisco'nun H.264/AVC patent telif kapsamı yalnızca Cisco'nun kendi dağıttığı ikili modül için geçerlidir (`https://www.openh264.org/faq.html`). Kaynaktan derlenen statik sürüm bu patent korumasını devralmaz.")
+    lines.append("> **OpenH264:** `pf-ffmpeg` Cisco'nun OpenH264 kodunu içermez. OpenH264 2.7.0 kaynak arşivinden yalnızca C API başlıkları (BSD-2-Clause, `licenses/ffmpeg/openh264-2.7.0-LICENSE`) Pathfinder'ın kendi ara katmanına (`scripts/ffmpeg/openh264-shim/pf_openh264.c`, MIT OR Apache-2.0) derlenir. / *`pf-ffmpeg` contains no OpenH264 code; only the BSD-2-Clause C API headers are compiled into Pathfinder's own loader.*")
+    lines.append("")
+    lines.append("### B2. İsteğe Bağlı Bileşen: Cisco OpenH264 İkilisi (Dağıtılmaz / Not Distributed)")
+    lines.append("")
+    lines.append(f"- Cisco'nun resmi ikilisi (`{OPENH264_COMPONENT['version']}`) hiçbir Pathfinder paketinde yoktur. Kullanıcı isterse uygulama onu Ayarlar'dan, doğrudan Cisco'dan indirir: {OPENH264_COMPONENT['url']} (`.bz2` SHA-256 `{OPENH264_COMPONENT['bz2_sha256'][:16]}…`, `.so` SHA-256 `{OPENH264_COMPONENT['so_sha256'][:16]}…`).")
+    lines.append(f"- İndirilen ikiliye Cisco'nun lisansı uygulanır: {OPENH264_COMPONENT['license_url']} (tam metin: `licenses/openh264/openh264-BINARY_LICENSE.txt` ve uygulama içinde). *Cisco's binary is not distributed with Pathfinder; when you download it, Cisco's BINARY_LICENSE applies.*")
+    lines.append("- **Patent notu / Patent note:** Cisco'nun AVC/H.264 patent lisansı yalnızca Cisco'nun kendi dağıttığı ikiliyi kapsar (`https://www.openh264.org/faq.html`). FFmpeg'in yerleşik çözücüleri (H.264, HEVC dahil), donanım kodlayıcıları (NVENC, VAAPI, Vulkan) ve AAC bu kapsamın dışındadır. Pathfinder ücretsiz, ticari olmayan bir açık kaynak projedir; bir hak sahibi itiraz ederse ilgili biçim ya da bileşen kaldırılır. *Cisco's patent license covers only Cisco's own binary. FFmpeg's built-in decoders, hardware encoders and AAC are outside it. Pathfinder is a free, non-commercial open-source project; if a rights holder objects, the affected format or component will be removed.*")
     lines.append("")
     lines.append(f"### C. AppImage Çalışma Zamanı (Yalnızca `.AppImage` — `type2-runtime` {APPIMAGE_RUNTIME_TAG})")
     lines.append("")

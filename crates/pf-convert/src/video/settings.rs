@@ -5,7 +5,9 @@
 //! Seçenek listeleri `(ad, değer)` çiftleridir; ad başındaki `-` ve akış belirteci olmadan
 //! yazılır, motor `-ad:<çıkış akışı>` biçiminde ekler.
 
-/// H.264 kodlayıcısı: Cisco OpenH264 (BSD-2), paketlenen ffmpeg'e kaynaktan derlenir.
+/// H.264 kodlayıcısı: Cisco OpenH264. Paketlenen ffmpeg'de yalnızca ara katman var; Cisco'nun
+/// resmi ikilisi isteğe bağlı bileşen olarak çalışma anında yüklenir (`crate::openh264`).
+#[cfg(not(windows))]
 pub(crate) const H264_ENCODER: &str = "libopenh264";
 
 /// OpenH264'te CRF yok. x264'ün CRF'ine en yakın davranış "QP alt sınırı + QP üst sınırı +
@@ -35,6 +37,7 @@ pub(crate) const H264_MIN_BITRATE: u64 = 500_000;
 pub(crate) const H264_MAX_BITRATE: u64 = 40_000_000;
 /// `profile high` OpenH264'te CABAC'ı açar (varsayılan Constrained Baseline'a göre aynı
 /// kalitede %6–15 küçük). `allow_skip_frames 0`: hedefe yetişmek için kare atlanmaz.
+#[cfg(not(windows))]
 pub(crate) const H264_OPTIONS: &[(&str, &str)] = &[
     ("profile", "high"),
     ("rc_mode", "quality"),
@@ -42,6 +45,26 @@ pub(crate) const H264_OPTIONS: &[(&str, &str)] = &[
     ("qmax", "30"),
     ("allow_skip_frames", "0"),
 ];
+
+/// Windows'ta CPU H.264: işletim sisteminin kendi yazılım kodlayıcısı (Media Foundation). Ayrı
+/// bileşen indirilmez. Profil sayıyla verilir (100 = High; bu kodlayıcı adını tanımaz).
+///
+/// Ölçüm (2026-12-22, Ryzen 7 9700X, 1080p60 sentetik klip, 180 kare): `quality` 50/65/75 sırasıyla
+/// 17/29/49 Mb/sn ve VMAF 92,3/94,0/94,8; hız yaklaşık 160 kare/sn. 65, dosya ile kalite arasındaki
+/// orta nokta.
+#[cfg(windows)]
+pub(crate) const H264_ENCODER: &str = "h264_mf";
+#[cfg(windows)]
+pub(crate) const H264_OPTIONS: &[(&str, &str)] = &[
+    ("profile", "100"),
+    ("hw_encoding", "0"),
+    ("rate_control", "quality"),
+    ("quality", "65"),
+];
+
+/// Windows'un kodlayıcısı 46 pikselden kısa kenarı kabul etmez (ölçüldü: 32 hata, 46 çalışıyor).
+/// Daha küçük video tam katına büyütülür; öteki sistemlerde sınır yok (1).
+pub(crate) const H264_MIN_SIDE: u32 = if cfg!(windows) { 48 } else { 1 };
 
 /// Anahtar kare aralığı (sn): ileri-geri sarma için yeterli. Ölçümde 250 karelik aralığa göre
 /// dosyayı en çok %1 büyüttü (1080p25), çoğu klipte %0,3'ten az.
@@ -140,6 +163,15 @@ mod tests {
         list.iter().find(|(a, _)| *a == k).map(|(_, v)| *v)
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn system_h264_uses_software_constant_quality() {
+        assert_eq!(get(H264_OPTIONS, "rate_control"), Some("quality"));
+        assert_eq!(get(H264_OPTIONS, "hw_encoding"), Some("0"));
+        assert_eq!(get(H264_OPTIONS, "profile"), Some("100"));
+    }
+
+    #[cfg(not(windows))]
     #[test]
     fn h264_is_qp_bounded_not_pure_bitrate() {
         // Bit hızı kipi değil: kalite kipi, QP 24–30 arası, kare atlamadan, High profil.

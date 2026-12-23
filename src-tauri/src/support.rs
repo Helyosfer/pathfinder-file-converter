@@ -1,9 +1,13 @@
 //! Ayarlar → Hakkında / Destek: derleme zamanı sürüm numarası ve yalnızca sabit izin
 //! listesindeki harici bağlantıları sistem tarayıcısında açma (U1).
 //!
-//! Uygulama ikilisi hiçbir koşulda ağa çıkmaz: WebView'e `opener:allow-open-url` izni
-//! verilmez; ön yüz yalnızca sabit [`SupportLink`] anahtarı yollar, arka uç bu anahtarı
-//! [`ALLOWED_URLS`] tablosundan eşleyip işletim sisteminin varsayılan tarayıcısına iletir.
+//! Bu bağlantılar uygulamanın kendi ağ bağlantısı değildir: adres işletim sisteminin varsayılan
+//! tarayıcısına verilir, sayfayı tarayıcı açar. WebView'e `opener:allow-open-url` izni verilmez; ön yüz
+//! yalnızca sabit [`SupportLink`] anahtarı yollar, arka uç bu anahtarı [`ALLOWED_URLS`] tablosundan eşler.
+//!
+//! Uygulamanın ağa çıkan tek kodu `components/net.rs`'dir: yalnızca kullanıcı Ayarlar'da "Cisco'dan
+//! indir"i onaylayınca, ayrı `--pf-component` alt sürecinde, sabit Cisco adresinden OpenH264 bileşenini
+//! indirir. Arayüz süreci, dönüştürme işçileri ve pf-ffmpeg ağ kullanmaz; dönüşümler tamamen çevrimdışıdır.
 
 use serde::{Deserialize, Serialize};
 
@@ -120,14 +124,52 @@ mod tests {
             root.join("crates/pf-store/Cargo.toml"),
         ];
         let forbidden = ["reqwest", "ureq", "hyper", "isahc", "surf", "attohttpc"];
-        for path in manifests {
-            let text = fs::read_to_string(&path).unwrap();
+        for path in &manifests {
+            let mut text = fs::read_to_string(path).unwrap();
+            // Tek istisna: OpenH264 bileşenini (kullanıcı onayıyla, ayrı süreçte) indiren ureq,
+            // yalnızca uygulamada, sürümü sabit, varsayılan özellikleri kapalı.
+            if path == &tauri_dir.join("Cargo.toml") {
+                let allowed = r#"ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }"#;
+                assert_eq!(text.matches("ureq").count(), 1, "{text}");
+                assert!(text.contains(allowed), "ureq satırı değişti: {text}");
+                text = text.replace(allowed, "");
+            }
             for bad in forbidden {
                 assert!(
                     !text.contains(bad),
                     "{} içinde ağ istemcisi ({bad}) bulunmamalı",
                     path.display()
                 );
+            }
+        }
+        // Ağ kodu tek dosyada: `components/net.rs` dışında hiçbir kaynak ureq/rustls/soket
+        // kullanmaz. (O modül de yalnızca `--pf-component` alt sürecinde çalışır.)
+        let net = tauri_dir.join("src/components/net.rs");
+        let mut stack = vec![tauri_dir.join("src")];
+        for c in ["pf-core", "pf-convert", "pf-store"] {
+            stack.push(root.join("crates").join(c).join("src"));
+        }
+        while let Some(d) = stack.pop() {
+            for e in fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                if p.extension().is_none_or(|x| x != "rs") || p == net {
+                    continue;
+                }
+                let text = fs::read_to_string(&p).unwrap();
+                for bad in [
+                    "ureq::",
+                    "rustls::",
+                    "TcpStream::connect",
+                    "UdpSocket::bind",
+                ] {
+                    // Bu testin kendisi ve bileşen testleri adları metin olarak anar.
+                    let code = text.split("#[cfg(test)]").next().unwrap_or("");
+                    assert!(!code.contains(bad), "{} içinde `{bad}`", p.display());
+                }
             }
         }
         let pkg: serde_json::Value =

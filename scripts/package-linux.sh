@@ -94,6 +94,20 @@ for p in $ff_protos; do
 done
 log "pf-ffmpeg protokolleri doğrulandı: $(echo "$ff_protos" | tr '\n' ' ')"
 
+# OpenH264: pf-ffmpeg yalnızca kendi ara katmanımızı içerir (Cisco kodu yok, libopenh264'e bağlı
+# değil); gerçek kütüphane paketlere hiç girmez (docs/OPENH264-ARCHITECTURE.md).
+if readelf -d "$BIN_FF" | grep -qi openh264; then
+  die "pf-ffmpeg DT_NEEDED içinde OpenH264 var"
+fi
+for marker in 'CWelsH264SVCEncoder' 'WelsUninitEncoderExt' '[OpenH264] this = 0x%p'; do
+  if grep -aqF -- "$marker" "$BIN_FF"; then
+    die "pf-ffmpeg OpenH264 kodlayıcı kodu içeriyor ($marker): ara katmanlı derleme bekleniyor"
+  fi
+done
+grep -aqF 'pf-openh264: ' "$BIN_FF" || die "pf-ffmpeg OpenH264 ara katmanını içermiyor"
+grep -qx -- '--disable-decoder=libopenh264' <(tr -s ' ' '\n' <"$FF_OUT/buildconf.txt") \
+  || die "buildconf.txt: --disable-decoder=libopenh264 yok"
+
 for side in "$BIN_FF" "$LIB_LAME"; do
   bad_needed="$(readelf -d "$side" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | grep -vE '^(libc\.so\.6|libm\.so\.6|libmvec\.so\.1|ld-linux-x86-64\.so\.2)$' || true)"
   if [ -n "$bad_needed" ]; then
@@ -122,6 +136,7 @@ python3 scripts/gen-licenses.py --collect-notices "$NOTICES_DIR"
 
 LAME_VER="$(sed -n 's/^VER="\([^"]*\)"/\1/p' scripts/build-lame.sh | head -1)"
 LAME_SHA="$(sed -n 's/^SHA="\([0-9a-f]\{64\}\)"/\1/p' scripts/build-lame.sh | head -1)"
+FF_PATCHES="$(find scripts/ffmpeg/patches -name '*.patch' | wc -l)"
 FF_VER="$(sed -n 's/.*"ffmpeg|\([^|]*\)|.*/\1/p' scripts/build-ffmpeg.sh | head -1)"
 FF_SHA="$(sed -n 's/.*"ffmpeg|[^|]*|[^|]*|[^|]*|\([0-9a-f]\{64\}\)|.*/\1/p' scripts/build-ffmpeg.sh | head -1)"
 
@@ -140,6 +155,8 @@ mkdir -p "$APPIMAGE_CACHE"
 
 fetch_pinned() {
   local dst="$1" url="$2" sha="$3" label="$4"
+  # Paketleme Cisco'nun OpenH264 ikilisini hiçbir zaman indirmez (kullanıcı uygulamadan indirir).
+  case "$url" in *openh264.org*) die "paketleme OpenH264 ikilisi indirmemeli: $url" ;; esac
   if [ ! -f "$dst" ]; then
     log "$label indiriliyor..."
     curl -fsSL --retry 3 --retry-delay 2 -o "$dst.part" "$url"
@@ -178,8 +195,8 @@ Planned release URL (once v${VER} is published):
   https://github.com/Helyosfer/pathfinder-file-converter/releases/download/v${VER}/${SRC_NAME}
 
 This software uses code of FFmpeg (${FF_VER}) licensed under the LGPLv2.1 and
-LAME (${LAME_VER}) licensed under the LGPLv2.0+. Their unmodified source
-archives, build configuration (licenses/ffmpeg/buildconf.txt), reproducible
+LAME (${LAME_VER}) licensed under the LGPLv2.0+. Their original source
+archives, the FFmpeg patches we apply, build configuration (licenses/ffmpeg/buildconf.txt), reproducible
 build scripts, GPG verification keys, AppImage type2-runtime ${RT_TAG} +
 libfuse 3.15.0 (LGPL-2.1-only) + squashfuse 0.5.2 sources, and all 21 Linux
 x86_64 runtime MPL-2.0 Rust crate archives are bundled in ${SRC_NAME}.
@@ -187,9 +204,12 @@ x86_64 runtime MPL-2.0 Rust crate archives are bundled in ${SRC_NAME}.
 Bundled LGPL & MPL Components Summary
 -------------------------------------
 1. pf-ffmpeg (standalone sidecar executable, LGPL-2.1-or-later)
-   - FFmpeg ${FF_VER} (SHA-256: ${FF_SHA}) — unmodified upstream source.
+   - FFmpeg ${FF_VER} (SHA-256: ${FF_SHA}) with ${FF_PATCHES} fixes taken from the
+     FFmpeg repository that are not in a release yet
+     (scripts/ffmpeg/patches in ${SRC_NAME}, listed in docs/ffmpeg.md).
    - Built with --disable-gpl --disable-nonfree --disable-version3
-     --disable-network and only file/pipe protocols.
+     --disable-network and only file/pipe protocols; the libopenh264 decoder
+     is disabled (--disable-decoder=libopenh264).
    - Exact offline rebuild & relinking instructions: README-REBUILD.md inside
      ${SRC_NAME} (PF_OFFLINE=1 PF_DOWNLOADS_DIR=./tarballs scripts/build-ffmpeg.sh).
    - Users can replace pf-ffmpeg beside the pathfinder executable with their
@@ -212,12 +232,24 @@ Bundled LGPL & MPL Components Summary
      instructions to rebuild runtime-x86_64 with a modified libfuse and
      re-attach it to the extracted SquashFS image are in ${SRC_NAME}.
 
-4. Linux runtime MPL-2.0 Rust crates (21 crates, MPL-2.0 Section 3.2)
+4. Optional OpenH264 component (Cisco binary is NOT included)
+   - Cisco's OpenH264 binary is not included in any Pathfinder package and is
+     never fetched by the packaging scripts. pf-ffmpeg contains no OpenH264
+     code: only the OpenH264 2.7.0 C API headers (BSD-2-Clause,
+     licenses/ffmpeg/openh264-2.7.0-LICENSE; taken from the unmodified
+     openh264-2.7.0.tar.gz in ${SRC_NAME}) are compiled into Pathfinder's own
+     loader, scripts/ffmpeg/openh264-shim/pf_openh264.c (MIT OR Apache-2.0).
+   - If a user wants H.264 encoding with OpenH264, they obtain Cisco's official
+     binary themselves, from Cisco, through the app (Settings). It is then
+     covered by Cisco's license: licenses/openh264/openh264-BINARY_LICENSE.txt.
+   - OpenH264 Video Codec provided by Cisco Systems, Inc.
+
+5. Linux runtime MPL-2.0 Rust crates (21 crates, MPL-2.0 Section 3.2)
    - Unmodified upstream crates; exact versioned crates.io URLs are listed in
      THIRD_PARTY_LICENSES.md and the verified .crate archives are bundled in
      ${SRC_NAME} under mpl-crates/.
 
-5. Third-Party Notices
+6. Third-Party Notices
    - Collected copyright, LICENSE, NOTICE, and OFL 1.1 texts (including
      React / Meta Platforms, IBM Plex Sans / SIL OFL 1.1, i18next, Tauri, and
      statically linked Rust crates) are located in licenses/app/ and indexed in
@@ -258,13 +290,14 @@ install_icons() {
 install_docs() {
   local doc_dir="$1"
   local include_appimage_lic="${2:-0}"
-  mkdir -p "$doc_dir/licenses/ffmpeg" "$doc_dir/licenses/lame" "$doc_dir/licenses/app"
+  mkdir -p "$doc_dir/licenses/ffmpeg" "$doc_dir/licenses/lame" "$doc_dir/licenses/app" "$doc_dir/licenses/openh264"
   install -m644 LICENSE-MIT LICENSE-APACHE THIRD_PARTY_LICENSES.md "$WORK/SOURCE-OFFER.txt" "$doc_dir/"
   install -m644 "$NOTICES_DIR/inventory.json" "$doc_dir/licenses/inventory.json"
   cp -a "$NOTICES_DIR/app/." "$doc_dir/licenses/app/"
   install -m644 "$FF_OUT/buildconf.txt" "$doc_dir/licenses/ffmpeg/buildconf.txt"
   cp -a "$FF_OUT/licenses/." "$doc_dir/licenses/ffmpeg/"
   cp -a "$LAME_OUT/licenses/." "$doc_dir/licenses/lame/"
+  cp -a "$NOTICES_DIR/openh264/." "$doc_dir/licenses/openh264/"
   if [ "$include_appimage_lic" = "1" ]; then
     mkdir -p "$doc_dir/licenses/appimage"
     cp -a "$NOTICES_DIR/appimage/." "$doc_dir/licenses/appimage/"
@@ -353,7 +386,8 @@ Depends: libc6 (>= ${MAX_GLIBC}), libwebkit2gtk-4.1-0, libgtk-3-0, libsoup-3.0-0
 Description: Local-first drag-and-drop file converter
  Pathfinder converts and compresses images (PNG, JPEG, WebP, AVIF, HEIC, JXL,
  SVG), PDFs, audio (MP3, WAV, FLAC, OGG, M4A), and video (MP4, MOV, MKV, WebM,
- AVI, GIF) completely locally without network access.
+ AVI, GIF) locally; your files stay on your computer. Cisco's optional OpenH264
+ component is not included; it is downloaded from Cisco only if you ask.
 EOF
 
 dpkg-deb --root-owner-group --build "$DEBROOT" "$OUT_DIR/$DEB_NAME" >/dev/null
@@ -368,7 +402,8 @@ log "Üretildi: $OUT_DIR/$LIC_NAME ($(du -h "$OUT_DIR/$LIC_NAME" | cut -f1))"
 # --- 8. Paket 5: Tam karşılık kaynak paketi (pathfinder-<ver>-corresponding-source.tar.gz) ---
 SRC_STAGE="$WORK/srcpkg/pathfinder-${VER}-corresponding-source"
 mkdir -p "$SRC_STAGE/tarballs" "$SRC_STAGE/appimage-runtime" "$SRC_STAGE/mpl-crates" \
-         "$SRC_STAGE/scripts/ffmpeg/keys" "$SRC_STAGE/scripts/appimage/licenses"
+         "$SRC_STAGE/scripts/ffmpeg/keys" "$SRC_STAGE/scripts/ffmpeg/patches" "$SRC_STAGE/scripts/ffmpeg/openh264-shim" \
+         "$SRC_STAGE/scripts/appimage/licenses" "$SRC_STAGE/licenses/openh264"
 
 # 8a. pf-ffmpeg + LAME + derleme aracı kaynak arşivleri ve GPG imzaları
 python3 - "$ROOT" "$FF_DL" "$SRC_STAGE/tarballs" "$SRC_STAGE/appimage-runtime" \
@@ -517,7 +552,16 @@ PY
 
 install -m755 scripts/build-ffmpeg.sh scripts/build-lame.sh scripts/package-linux.sh scripts/gen-licenses.py "$SRC_STAGE/scripts/"
 install -m755 scripts/ffmpeg/check-gpu.sh "$SRC_STAGE/scripts/ffmpeg/check-gpu.sh"
+# Windows paketindeki pf-ffmpeg.exe ve libmp3lame.dll aynı arşivlerden bu betiklerle derlenir
+install -m755 scripts/build-ffmpeg-windows.sh "$SRC_STAGE/scripts/"
+mkdir -p "$SRC_STAGE/scripts/windows"
+# (verify-package.py depoda kalır: derlemede kullanılmaz, öz-testinde bilerek sahte bir kişisel yol taşır)
+install -m644 scripts/windows/{Dockerfile,SOURCE-OFFER.txt,check.ps1,package.ps1} "$SRC_STAGE/scripts/windows/"
+# OpenH264 ara katmanı (pf-ffmpeg'e derlenir; başlıklar tarballs/openh264-*.tar.gz'den alınır)
+install -m644 scripts/ffmpeg/openh264-shim/pf_openh264.c "$SRC_STAGE/scripts/ffmpeg/openh264-shim/pf_openh264.c"
+cp -a "$NOTICES_DIR/openh264/." "$SRC_STAGE/licenses/openh264/"
 cp -a scripts/ffmpeg/keys/. "$SRC_STAGE/scripts/ffmpeg/keys/"
+cp -a scripts/ffmpeg/patches/. "$SRC_STAGE/scripts/ffmpeg/patches/"
 install -m755 scripts/appimage/relink.sh "$SRC_STAGE/scripts/appimage/"
 install -m644 scripts/appimage/Toolchain.Dockerfile "$SRC_STAGE/scripts/appimage/"
 cp -a scripts/licenses "$SRC_STAGE/scripts/"
@@ -555,6 +599,15 @@ To replace the bundled \`pf-ffmpeg\`, copy your rebuilt binary beside \`pathfind
 LAME tree, unpack the desired tarball, apply your changes, and configure with
 the exact flags recorded in \`buildconf.txt\`.
 
+#### OpenH264 (headers only; Cisco binary not included)
+\`build-ffmpeg.sh\` takes only the C API headers (\`codec/api/wels/*.h\`, BSD-2-Clause)
+from \`tarballs/openh264-2.7.0.tar.gz\` and compiles them with Pathfinder's loader
+\`scripts/ffmpeg/openh264-shim/pf_openh264.c\` (MIT OR Apache-2.0) into a small
+static \`libopenh264.a\`. No OpenH264 encoder code is built. Cisco's OpenH264 binary
+is not included in this archive or in the packages; users who want it download it
+from Cisco through the app (Settings). Its license:
+\`licenses/openh264/openh264-BINARY_LICENSE.txt\`.
+
 ### 2. Rebuild \`libmp3lame.so.0\` (LAME 4.1 LGPL-2.0+) Offline
 
 \`\`\`sh
@@ -584,6 +637,12 @@ The local rebuild is not guaranteed to be byte-identical to the upstream runtime
 Unmodified \`.crate\` archives matching \`Cargo.lock\` SHA-256 digests are in
 \`mpl-crates/\`. See \`manifest.json\` and \`THIRD_PARTY_LICENSES.md\`.
 
+### 5. Windows: \`pf-ffmpeg.exe\` and \`libmp3lame.dll\`
+Both are built on Linux with MinGW-w64, from the same \`tarballs/\` and patches, by
+\`scripts/build-ffmpeg-windows.sh\` in the Docker image \`scripts/windows/Dockerfile\`
+(network required once, for the image). \`package.ps1\` builds the Windows packages from a
+checkout of the Pathfinder repository.
+
 ---
 
 ## Türkçe Özet (Çevrimdışı Yeniden Derleme ve Yeniden Bağlama)
@@ -597,8 +656,14 @@ bir dosyayı kullanın.
 1. **\`pf-ffmpeg\` çevrimdışı derleme:** \`PF_OFFLINE=1 PF_DOWNLOADS_DIR="\$PWD/tarballs" scripts/build-ffmpeg.sh\` (çıktı: \`target/pf-ffmpeg/x86_64-unknown-linux-gnu/pf-ffmpeg\`; yapılandırma bayrakları \`buildconf.txt\` içinde).
 2. **\`libmp3lame.so.0\` çevrimdışı derleme:** \`PF_OFFLINE=1 PF_DOWNLOADS_DIR="\$PWD/tarballs" scripts/build-lame.sh\` (Pathfinder bunu \`dlopen\` ile yan dizinden yükler; doğrudan değiştirebilirsiniz).
 3. **AppImage yeniden bağlama** — Yukarıdaki ikinci komut ağsız derleme yapar ve özgün SquashFS yükünü yeni çalışma zamanına ekler. Çıktı relinked.* dizinindedir.
-4. **MPL-2.0 Rust paketleri:** Linux çalışma zamanına giren 21 yamasız \`.crate\` arşivi \`mpl-crates/\` dizininde ve \`manifest.json\` içinde listelidir.
+4. **OpenH264:** Yalnızca \`tarballs/openh264-2.7.0.tar.gz\` içindeki C API başlıkları (BSD-2-Clause) bizim ara katmanımızla (\`scripts/ffmpeg/openh264-shim/pf_openh264.c\`) derlenir. Cisco'nun OpenH264 ikilisi bu arşivde ve paketlerde yoktur (not included); isteyen kullanıcı onu uygulama içinden Cisco'dan indirir.
+5. **MPL-2.0 Rust paketleri:** Linux çalışma zamanına giren 21 yamasız \`.crate\` arşivi \`mpl-crates/\` dizininde ve \`manifest.json\` içinde listelidir.
+6. **Windows:** \`pf-ffmpeg.exe\` ve \`libmp3lame.dll\` aynı arşivlerden ve yamalardan, Linux'ta \`scripts/build-ffmpeg-windows.sh\` ile \`scripts/windows/Dockerfile\` imajında derlenir.
 EOF
+
+# Son güvence: hiçbir aşamada Cisco OpenH264 ikilisi ya da OpenH264 kodlayıcı kodu yok
+# (iç kaynak arşivleri dahil; ad, SONAME, SHA-256 ve kod izleriyle).
+python3 scripts/verify-linux-packages.py --scan-cisco "$TAR_STAGE" "$APPDIR" "$DEBROOT" "$LIC_STAGE" "$SRC_STAGE" >&2
 
 tar --sort=name --owner=0 --group=0 --numeric-owner -C "$WORK/srcpkg" -czf "$OUT_DIR/$SRC_NAME" "pathfinder-${VER}-corresponding-source"
 log "Üretildi: $OUT_DIR/$SRC_NAME ($(du -h "$OUT_DIR/$SRC_NAME" | cut -f1))"

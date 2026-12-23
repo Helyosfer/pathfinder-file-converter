@@ -1,4 +1,6 @@
+pub mod components;
 mod gpu;
+mod gpu_queue;
 mod inspect;
 mod jobs;
 pub mod platform;
@@ -19,6 +21,7 @@ use tauri::ipc::Channel;
 use tauri::State;
 
 use gpu::{GpuCache, GpuStatus};
+use gpu_queue::GpuQueue;
 use inspect::FileInfo;
 use jobs::JobLimit;
 use scan::SystemScan;
@@ -34,6 +37,10 @@ struct AppState {
     cores: u32,
     /// Video için ekran kartı sınamasının sonucu: ilk gerektiğinde bir kez alınır.
     gpu: Arc<GpuCache>,
+    /// Ekran kartını bekleyen işlerin sırası.
+    gpu_queue: Arc<GpuQueue>,
+    /// İsteğe bağlı OpenH264 bileşeni: süren indirme, son hata, kullanım sayacı.
+    openh264: Arc<components::commands::Openh264Runtime>,
 }
 
 impl AppState {
@@ -47,14 +54,18 @@ impl AppState {
             || Settings::default().validated(cores),
             |d| Settings::load(d, cores),
         );
+        let limit = JobLimit::new(settings.perf.jobs);
+        let gpu = Arc::new(GpuCache::new(worker::gpu_probe));
         AppState {
             usage: Arc::new(Mutex::new(usage)),
             jobs: Arc::default(),
-            limit: JobLimit::new(settings.perf.jobs),
+            limit: limit.clone(),
             settings: Arc::new(Mutex::new(settings)),
             data_dir,
             cores,
-            gpu: Arc::new(GpuCache::new(worker::gpu_probe)),
+            gpu: gpu.clone(),
+            gpu_queue: Arc::new(GpuQueue::new(limit, gpu)),
+            openh264: Arc::default(),
         }
     }
 }
@@ -63,6 +74,23 @@ fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+/// Dönüşüm işlerine verilecek OpenH264 bileşeninin yolu: yalnızca bileşen kurulu **ve** etkinse
+/// (`docs/OPENH264-ARCHITECTURE.md` §3.3–3.4). Yoksa H.264 CPU kodlaması `needsH264` ile biter.
+/// H.264 kodlaması gerekebilecek hedeflerde (MP4, MOV, MKV), bileşen kurulu, etkin ve sağlamsa
+/// kurulu dosyanın yolu ve iş boyunca tutulan kullanım bekçisi (kaldırma bu sürede reddedilir).
+/// İşçi dosyayı ayrıca mühürlü belleğe kopyalayıp hash'ini yeniden denetler.
+fn openh264_for_jobs(
+    state: &AppState,
+    target: Format,
+) -> Option<(PathBuf, components::openh264::UseGuard)> {
+    if !matches!(target, Format::Mp4 | Format::Mov | Format::Mkv) {
+        return None;
+    }
+    let data = pf_store::data_dir()?;
+    let settings = lock(&state.settings).clone();
+    components::openh264::usable_path(&data, &settings).map(|p| (p, state.openh264.uses.acquire()))
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -92,6 +120,15 @@ struct JobResult {
     dir: Option<String>,
 }
 
+/// `convert`'in kanalından giden olay: ilerleme (0–1 arası sayı) ya da iş ekran kartı sırasını
+/// beklemeye başladığında `"gpuWaiting"`. Beklemenin bittiğini sonraki ilerleme sayısı bildirir.
+#[derive(Clone, Copy, Serialize)]
+#[serde(untagged)]
+enum JobEvent {
+    Progress(f32),
+    State(&'static str),
+}
+
 /// Bir dosyayı dönüştürür. İlerleme `on_progress` kanalından 0–1 arası gelir; hata durumunda
 /// arayüzün çevirdiği kısa kod döner. `out_dir` verilirse çıktı kaynağın yanına değil oraya
 /// yazılır. Ekran kartı ayarı (`hwVideo`) iş sırası gelince ayarlardan okunur; video hedeflerinde
@@ -103,7 +140,7 @@ async fn convert(
     path: String,
     target: Format,
     out_dir: Option<String>,
-    on_progress: Channel<f32>,
+    on_progress: Channel<JobEvent>,
 ) -> Result<JobResult, String> {
     let out_dir = out_dir_arg(out_dir)?;
     let cancel = Arc::new(AtomicBool::new(false));
@@ -129,7 +166,7 @@ async fn convert(
     }
     // İş sınırından geçti: arayüz işin artık sırada değil çalışıyor olduğunu kesin bilsin (ön okuma
     // ve uzun hazırlık geçişlerinde ilk gerçek ilerleme olayı gecikebilir).
-    let _ = on_progress.send(0.0);
+    let _ = on_progress.send(JobEvent::Progress(0.0));
     let (hw, jobs, keep_metadata) = {
         let settings = lock(&state.settings);
         (
@@ -139,10 +176,27 @@ async fn convert(
         )
     };
 
+    let openh264 = openh264_for_jobs(&state, target);
     let src = PathBuf::from(path);
     let usage = state.usage.clone();
-    let gpus = state.gpu.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let request = gpu_queue::Request {
+        hw,
+        target,
+        jobs,
+        memory_mb: scan::memory_mb(),
+        cancel: cancel.clone(),
+    };
+    // Sırada beklerken ve kart yeniden denenirken aynı iş; olaylar tek kanaldan sırayla gider.
+    let waiting = Arc::new(AtomicBool::new(false));
+    let events = on_progress.clone();
+    let shown = waiting.clone();
+    let on_wait = move || {
+        if !shown.swap(true, Ordering::Relaxed) {
+            let _ = events.send(JobEvent::State("gpuWaiting"));
+        }
+    };
+    let told = on_wait.clone();
+    let work = move |attempt: gpu_queue::Attempt, event: &mut dyn FnMut(worker::GpuEvent)| {
         let from = pf_core::detect(&src)
             .map_err(|e| e.code().to_string())?
             .format;
@@ -151,14 +205,10 @@ async fn convert(
             // Kodlayıcı hatası sonrası işlemci baştan başlayabilir.
             if p == 0.0 || p >= 1.0 || p - last.get() >= 0.01 {
                 last.set(p);
-                let _ = on_progress.send(p);
+                waiting.store(false, Ordering::Relaxed);
+                let _ = on_progress.send(JobEvent::Progress(p));
             }
         };
-        let gpu = gpus.for_job(hw, target);
-        // Akış kopyasında ve hafif içerikte CPU iznini koru. Motor GPU
-        // kilidini alınca sıradaki işe yer aç. Ek izin iş bitene kadar kalır.
-        let mut cpu = Some(permit);
-        let mut extra = None;
         let out = worker::convert_notifying(
             &src,
             target,
@@ -166,15 +216,17 @@ async fn convert(
             &cancel,
             &progress,
             hw,
-            gpu,
+            attempt.gpu.as_ref(),
             keep_metadata,
-            || {
-                if extra.is_none() {
-                    extra = gpus.extra(jobs, scan::memory_mb());
-                    if extra.is_some() {
-                        cpu.take();
-                    }
+            openh264.as_ref().map(|(p, _)| p.as_path()),
+            attempt.when_busy,
+            |e| {
+                match e {
+                    worker::GpuEvent::Waiting => told(),
+                    worker::GpuEvent::Started if waiting.load(Ordering::Relaxed) => progress(0.0),
+                    worker::GpuEvent::Started => {}
                 }
+                event(e);
             },
         )?;
         // Sıralama tercihinin yazılamaması dönüşümü başarısız saymaz.
@@ -187,9 +239,8 @@ async fn convert(
                 .collect(),
             dir: out.dir.map(|d| d.to_string_lossy().into_owned()),
         })
-    })
-    .await
-    .map_err(|_| "internal".to_string())?
+    };
+    state.gpu_queue.run(permit, request, on_wait, work).await
 }
 
 #[derive(Serialize)]
@@ -319,9 +370,12 @@ fn store_settings(
     cores: u32,
     new: Settings,
 ) -> Result<Settings, String> {
-    let new = new.validated(cores);
+    let mut new = new.validated(cores);
     // Kilit yazma boyunca tutulur: art arda iki kayıt birbirini ezmez.
     let mut cur = lock(store);
+    // OpenH264 anahtarı yalnızca kendi komutlarıyla değişir (`openh264_set_enabled`, indirme,
+    // kaldırma): genel ayar kaydı onu ne açar ne kapatır (alanı bilmeyen arayüz sürümü dahil).
+    new.openh264_enabled = cur.openh264_enabled;
     if let Some(dir) = dir {
         new.save(dir).map_err(|e| io_code(&e).to_string())?;
     }
@@ -357,7 +411,7 @@ async fn scan_system() -> Result<SystemScan, String> {
     .map_err(|_| "internal".to_string())?
 }
 
-/// Video için ekran kartı durumu: `{ available, name?, api? }`. İlk çağrıda sınar (işçi süreçte,
+/// Video için ekran kartı durumu: `{ available, busy?, name?, api? }`. İlk çağrıda sınar (işçi süreçte,
 /// ~0,1–0,2 sn), sonra ana süreçte saklanan sonucu döner. Sınama başarısızsa `available: false`.
 #[tauri::command]
 async fn gpu_status(state: State<'_, AppState>) -> Result<GpuStatus, ()> {
@@ -417,9 +471,12 @@ impl<F: FnMut()> Drop for Cleanup<F> {
 pub fn run() {
     // Önceki bir çökme ya da elektrik kesintisinden kalan geçici dosyalar: yalnızca sahibi ölmüş
     // defterlerde kayıtlı olanlar silinir (açılışı bekletmemek için ayrı iş parçacığında).
+    // Yarım kalmış bileşen kurulumlarının geçici dosyaları da (kurulum kilidi boşsa). Ağa çıkmaz,
+    // bileşen dizini yoksa hiçbir şey oluşturmaz.
     if let Some(d) = pf_store::data_dir() {
         std::thread::spawn(move || {
             let _ = worker::sweep_stale_temps(&d);
+            let _ = components::openh264::sweep_stale(&components::openh264::component_dir(&d));
         });
     }
     tauri::Builder::default()
@@ -438,7 +495,13 @@ pub fn run() {
             gpu_status,
             pick_folder,
             app_version,
-            open_support_link
+            open_support_link,
+            components::commands::openh264_status,
+            components::commands::openh264_download,
+            components::commands::openh264_cancel,
+            components::commands::openh264_set_enabled,
+            components::commands::openh264_remove,
+            components::commands::openh264_license
         ])
         .run(tauri::generate_context!())
         .expect("uygulama başlatılamadı");
@@ -501,6 +564,29 @@ mod tests {
         assert_eq!(limit.limit(), 5);
         assert_eq!(*lock(&store), saved);
         assert_eq!(Settings::load(d.path(), 6), saved);
+    }
+
+    #[test]
+    fn saving_settings_never_changes_the_openh264_switch() {
+        let d = tempfile::tempdir().unwrap();
+        let limit = JobLimit::new(1);
+        // Kapalıyken arayüzden `true` gelse de açılmaz.
+        let store = Mutex::new(Settings::default());
+        let s = Settings {
+            openh264_enabled: true,
+            ..Settings::default()
+        };
+        let saved = store_settings(&store, Some(d.path()), &limit, 4, s).unwrap();
+        assert!(!saved.openh264_enabled);
+        assert!(!Settings::load(d.path(), 4).openh264_enabled);
+        // Açıkken alanı bilmeyen (varsayılan `false` gönderen) arayüz kapatmaz.
+        let store = Mutex::new(Settings {
+            openh264_enabled: true,
+            ..Settings::default()
+        });
+        let saved = store_settings(&store, Some(d.path()), &limit, 4, Settings::default()).unwrap();
+        assert!(saved.openh264_enabled);
+        assert!(Settings::load(d.path(), 4).openh264_enabled);
     }
 
     #[test]

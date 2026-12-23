@@ -1,0 +1,10 @@
+# scripts/check-public-tree.py istisnaları: <glob> <kategori> <gerekçe>. Her satır gerekçeli olmalı.
+scripts/verify-linux-packages.py sunucu-yolu Paket doğrulayıcının RAM'deki geçici kökü (/dev/shm/pf); genel tmpfs yolu, makineye özgü bilgi değil.
+crates/pf-convert/tests/fixtures/** resim-metadata Test örnekleri sentetiktir; bazıları yön/EXIF işleyişini sınamak için bilerek EXIF taşır (fixtures/README.md).
+scripts/check-public-tree.py * Tarayıcının kendi arama desenleri ve öz-test kanaryaları (sentetik).
+scripts/check-workflows.py altyapi İş akışı denetleyicisi "self-hosted" anahtar sözcüğünü arar.
+scripts/public-scan-allow.txt * İstisna listesinin kendisi: kategori adları ve gerekçeler.
+scripts/ffmpeg/patches/** ai-imza Upstream FFmpeg commit başlıkları aynen korunur; imza satırı bizim değil, yamanın özgün yazarınındır.
+scripts/windows/verify-package.py sunucu-yolu Paket denetleyicisinin kişisel yol arama deseni; gerçek bir yol değil.
+scripts/windows/verify-package.py kisisel-yol Öz-testin bilerek bozduğu kopyadaki sentetik yol (C:\Users\deneme).
+src/features/settings/settings.test.ts kisisel-yol Yol kısaltma testindeki sentetik kullanıcı adı (Example).

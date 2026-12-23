@@ -78,6 +78,8 @@ interface Props {
   head: string;
   /** Ekran okuyucu ve ipucu için tam cümle ("… %42"). */
   sentence: string;
+  /** Başlamamış işin metni ("Sırada…", "Ekran kartı sırası bekleniyor…"). */
+  waitingText: string;
 }
 
 /**
@@ -85,7 +87,7 @@ interface Props {
  * İlk saniyelerde (kısa işlerde hiç) ikinci satır görünmez. İlerleme gelmeyen aşamada (ön okuma, GIF
  * palet geçişi) çubuk belirsiz kayar; olaylar kesilirse çubukta parıltı ve "Hâlâ çalışıyor" görünür.
  */
-export function JobProgress({ started, reported, progress, samples, beganAt, head, sentence }: Props) {
+export function JobProgress({ started, reported, progress, samples, beganAt, head, sentence, waitingText }: Props) {
   const { t } = useTranslation();
   const now = useNow(started);
   const pct = Math.round(progress * 100);
@@ -110,7 +112,7 @@ export function JobProgress({ started, reported, progress, samples, beganAt, hea
     <>
       <div className="flex w-32 min-w-0 flex-col items-end leading-tight sm:w-48" title={sentence}>
         <span className="flex w-full min-w-0 justify-end gap-1 text-xs text-text-2">
-          <span className="truncate">{started ? head : t('row.queued')}</span>
+          <span className="truncate">{started ? head : waitingText}</span>
           {started && reported && <span className="shrink-0 tabular-nums text-text">{t('row.pct', { pct })}</span>}
         </span>
         {detail && <span className="max-w-full truncate text-[11px] text-text-3 tabular-nums">{detail}</span>}

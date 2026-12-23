@@ -33,10 +33,17 @@ URL="https://downloads.sourceforge.net/project/lame/lame/${VER}/${FILE}"
 SHA="9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11"
 RECIPE=1
 
-command -v rustc >/dev/null || die "rustc bulunamadı"
-TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+if [ -n "${PF_TARGET:-}" ]; then
+  TRIPLE="$PF_TARGET"
+else
+  command -v rustc >/dev/null || die "rustc bulunamadı"
+  TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+fi
+CROSS=""; HOST=()
 case "$TRIPLE" in
   x86_64-unknown-linux-gnu) LIBNAME="libmp3lame.so.0" ;;
+  # Linux'tan MinGW-w64 ile çapraz derleme (scripts/build-ffmpeg-windows.sh).
+  x86_64-pc-windows-msvc) LIBNAME="libmp3lame.dll"; CROSS="x86_64-w64-mingw32-"; HOST=(--host=x86_64-w64-mingw32) ;;
   *) die "bu hedef henüz desteklenmiyor: $TRIPLE" ;;
 esac
 
@@ -54,8 +61,9 @@ JOBS="$(nproc 2>/dev/null || echo 4)"
 unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS LIBS PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR MAKEFLAGS MFLAGS
 export LC_ALL=C SOURCE_DATE_EPOCH=0
 HARDEN="-fstack-protector-strong -fstack-clash-protection"
+[ -z "$CROSS" ] || HARDEN="-fstack-protector-strong"
 
-cc_sig() { (gcc --version | head -1; nasm -v) | sha256sum | awk '{print $1}'; }
+cc_sig() { ("${CROSS}gcc" --version | head -1; nasm -v) | sha256sum | awk '{print $1}'; }
 expected_stamp() { printf '%s|%s|%s|%s\n' "$RECIPE" "$VER" "$SHA" "$(cc_sig)"; }
 
 install_copy() {
@@ -101,8 +109,14 @@ mkdir -p "$SRC"
 tar -xzf "$ARCHIVE" -C "$SRC"
 cd "$SRC/lame-$VER"
 
+MAKE_ARGS=()
+if [ -n "$CROSS" ]; then
+  # libgcc ve libssp DLL olarak bağlanmasın; yanında yalnızca bu DLL dağıtılır.
+  # `-Wc,` yalnızca libtool'un anladığı bir önektir: configure'a değil make'e verilir.
+  MAKE_ARGS=("LDFLAGS=-no-undefined -Wc,-static-libgcc -Wc,-static")
+fi
 ./configure \
-  --prefix="$PREFIX" \
+  --prefix="$PREFIX" "${HOST[@]}" \
   --enable-shared \
   --disable-static \
   --disable-frontend \
@@ -111,14 +125,22 @@ cd "$SRC/lame-$VER"
   --with-pic \
   CFLAGS="-O2 $HARDEN" >/dev/null
 
-make -j"$JOBS" >/dev/null
-make install >/dev/null
+make -j"$JOBS" "${MAKE_ARGS[@]}" >/dev/null
+make install "${MAKE_ARGS[@]}" >/dev/null
 
-built="$(readlink -f "$PREFIX/lib/$LIBNAME")"
+if [ -n "$CROSS" ]; then
+  built="$PREFIX/bin/libmp3lame-0.dll"
+else
+  built="$(readlink -f "$PREFIX/lib/$LIBNAME")"
+fi
 [ -f "$built" ] || die "$LIBNAME üretilemedi"
 cp -f "$built" "$LIB"
-strip --strip-unneeded "$LIB" 2>/dev/null || true
+"${CROSS}strip" --strip-unneeded "$LIB" 2>/dev/null || true
 chmod 0755 "$LIB"
+if [ -n "$CROSS" ]; then
+  bad="$("${CROSS}objdump" -p "$LIB" | sed -n 's/.*DLL Name: //p' | grep -viE '^(kernel32|msvcrt|user32|advapi32|ucrtbase|api-ms-win-[a-z0-9-]+)\.dll$' || true)"
+  [ -z "$bad" ] || die "beklenmeyen DLL: $bad"
+fi
 cp -f "$SRC/lame-$VER/COPYING" "$OUT/licenses/lame-${VER}-COPYING"
 expected_stamp >"$STAMP"
 

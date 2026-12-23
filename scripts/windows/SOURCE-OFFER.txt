@@ -1,0 +1,33 @@
+Pathfinder for Windows x64: source information
+==============================================
+
+Pathfinder itself is licensed under MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE).
+
+pf-ffmpeg.exe (separate program, LGPL-2.1-or-later)
+  FFmpeg 9.1, built by scripts/build-ffmpeg.sh with PF_TARGET=x86_64-pc-windows-msvc.
+  Build configuration: licenses/ffmpeg/buildconf.txt.
+  Fixes from the FFmpeg repository that are not in a release yet are applied
+  (scripts/ffmpeg/patches). One change of our own: libavcodec/mf_utils.h passes VARIANT_TRUE (-1)
+  instead of 1 for VT_BOOL values, so that the Windows H.264 encoder enables CABAC.
+  The build script applies all of them.
+
+libmp3lame.dll (loaded at run time, LGPL-2.0-or-later)
+  LAME 4.1, unmodified, built by scripts/build-lame.sh.
+
+Both files contain the MinGW-w64 and GCC runtime code of the compiler:
+licenses/ffmpeg/mingw-w64-common-*-copyright, licenses/ffmpeg/gcc-mingw-w64-base-*-copyright.
+
+Where to get the source of both files (same version, same release page):
+  https://github.com/Helyosfer/pathfinder-file-converter/releases/tag/v0.1.0
+  pathfinder-0.1.0-corresponding-source.tar.gz contains the FFmpeg, LAME and codec source archives,
+  the FFmpeg fixes and the build scripts, including scripts/build-ffmpeg-windows.sh and
+  scripts/windows/Dockerfile. The same scripts are in the v0.1.0 tag of the repository:
+  https://github.com/Helyosfer/pathfinder-file-converter/tree/v0.1.0
+
+Both files can be replaced with your own compatible builds next to Pathfinder.exe.
+The build scripts contain the download address and SHA-256 of every source archive.
+
+H.264 encoding without a graphics card uses the encoder that is part of Windows
+(Media Foundation). No H.264 encoder is included in this package.
+
+Notices for all other components: licenses/app/INDEX.md and licenses/inventory.json.

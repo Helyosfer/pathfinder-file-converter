@@ -37,7 +37,6 @@ fn numbered(stem: &OsStr, n: u32) -> OsString {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::ffi::OsStrExt;
 
     #[test]
     fn plain_and_numbered() {
@@ -59,8 +58,10 @@ mod tests {
         assert_eq!(pages_dir_name(stem, 4), "rapor (4)");
     }
 
+    #[cfg(unix)]
     #[test]
     fn non_utf8_stem_survives() {
+        use std::os::unix::ffi::OsStrExt;
         let stem = OsStr::from_bytes(b"ad\xff");
         let out = output_name(stem, Format::Png, 1);
         assert_eq!(out.as_bytes(), b"ad\xff (1).png");

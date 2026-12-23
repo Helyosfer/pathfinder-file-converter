@@ -9,6 +9,7 @@ Video dönüşümleri için programla birlikte gelen ffmpeg. Bu belge ikilinin n
 - `scripts/check.sh` `cargo test`'ten önce betiği çalıştırır ve `PF_FFMPEG=<yol>` dışa aktarır; video testleri onu kullanır.
 - Sistemdeki `ffmpeg`'e hiçbir yerde başvurulmaz (yalnızca aşağıdaki kalite ölçümünde x264 karşılaştırması için).
 - HDR → SDR ton eşleme ffmpeg 9.1'in kendi ölçekleyicisiyle (libswscale renk yönetimi) yapılır; zimg ya da libplacebo derlenmez (aşağıda "HDR → SDR ton eşleme").
+- OpenH264: ikilide Cisco'nun kodu yok. Yalnızca OpenH264 C API başlıklarıyla derlenen küçük bir ara katman var; kullanıcı isterse uygulamanın Cisco'dan indirdiği resmi ikiliyi çalışma anında yükler (aşağıda "OpenH264 ara katmanı").
 - Sudo istemez, sisteme bir şey kurmaz, ağa yalnızca kaynakları indirirken çıkar; `~/.local/share/pathfinder`'a dokunmaz.
 
 Bu makinede kullanılan sürümler: gcc/g++ 16.2.1, GNU make 4.4.1, nasm 3.02, pkg-config 3.0.11, Python 3.14, GnuPG 2.4.9, GNU tar 1.35, xz 5.8.5, rustc 1.100.1, glibc 2.44. cmake bu betikte gerekmiyor (uygulamanın libFLAC/libopus paketleri için gerekiyor). Aynı anda iki çalıştırma `flock` ile sıraya girer.
@@ -48,7 +49,7 @@ Kütüphaneler statik (`.a`) olarak önbellekteki `prefix/`'e kurulur, ffmpeg on
 | Bileşen | Ayarlar |
 |---|---|
 | zlib | `./configure --static` |
-| OpenH264 | `make OS=linux ARCH=x86_64 USE_ASM=Yes BUILDTYPE=Release install-static`; pkg-config dosyasına `-l:libstdc++.a` yazılır (OpenH264 C++; libstdc++ statik) |
+| OpenH264 | Cisco kodu **derlenmez**. Kaynak arşivinden yalnızca `codec/api/wels/{codec_api,codec_app_def,codec_def,codec_ver}.h` (BSD-2-Clause) kopyalanır; `scripts/ffmpeg/openh264-shim/pf_openh264.c` bu başlıklarla `gcc -std=c99 -O2 -fPIC -Wall -Werror` derlenip tek nesneli `libopenh264.a` olur. `openh264.pc`'yi betik yazar (`-lopenh264 -ldl -lpthread`). Ara katmanın SHA-256'sı tarife girer |
 | libvpx | `--target=x86_64-linux-gcc --as=nasm --enable-static --disable-shared --enable-pic --enable-vp8 --enable-vp9 --disable-examples --disable-tools --disable-docs --disable-unit-tests` |
 | libopus | `--disable-shared --enable-static --disable-doc --disable-extra-programs` (DRED/OSCE kapalı, varsayılan) |
 | LAME | `--disable-shared --enable-static --disable-frontend --disable-decoder` (yalnızca kodlayıcı; mpglib çözücü yok) |
@@ -70,7 +71,7 @@ ffmpeg yapılandırması (`pf-ffmpeg -buildconf`; derleme dizini yolu ikiliye gi
 --enable-indev=lavfi
 --disable-demuxer='hls,concat,image2,mlv,vobsub'
 --enable-static --disable-shared
---enable-libopenh264 --enable-libvpx --enable-libopus --enable-libdav1d --enable-libmp3lame
+--enable-libopenh264 --disable-decoder=libopenh264 --enable-libvpx --enable-libopus --enable-libdav1d --enable-libmp3lame
 --enable-vaapi --enable-libdrm --enable-vulkan --enable-ffnvcodec --enable-nvenc
 --extra-version=pathfinder
 --pkg-config=pkg-config --pkg-config-flags=--static
@@ -112,7 +113,8 @@ Masaüstünde ikili 40 392 048 bayt. İki bağımsız derleme dizininde libva ya
 | nv-codec-headers | MIT | Yalnızca başlıklar |
 | FFmpeg | LGPL-2.1-or-later | `--enable-gpl`/`--enable-nonfree`/`--enable-version3` yok: bütün ikili LGPL 2.1+ |
 | LAME (libmp3lame) | LGPL-2.0-or-later | |
-| OpenH264 | BSD-2-Clause | Kaynak kodu BSD-2-Clause lisanslıdır. Cisco'nun MPEG LA H.264 patent kapsamı yalnızca Cisco tarafından dağıtılan hazır ikililer için geçerlidir; kaynaktan statik derlenen ikili bu kapsamı devralmaz. İkili dağıtımında H.264 patent değerlendirmesi ayrıca yapılmalıdır |
+| OpenH264 (yalnızca C API başlıkları) | BSD-2-Clause | İkiliye yalnızca başlıklardan gelen tür ve sabitler girer; OpenH264 kodlayıcı kodu yok. Ara katman (`pf_openh264.c`) bizim kodumuz: MIT OR Apache-2.0 |
+| Cisco OpenH264 ikilisi | Cisco BINARY_LICENSE | **Dağıtılmaz.** Kullanıcı isterse uygulama Cisco'dan indirir. Cisco'nun H.264 patent lisansı yalnızca bu ikiliyi kapsar (`docs/OPENH264-LICENSING.md`) |
 | libvpx | BSD-3-Clause + Google'ın patent izni (`PATENTS`) | |
 | libopus | BSD-3-Clause | |
 | dav1d | BSD-2-Clause | |
@@ -121,17 +123,45 @@ Masaüstünde ikili 40 392 048 bayt. İki bağımsız derleme dizininde libva ya
 
 Bütün metinler derlemede `target/pf-ffmpeg/<üçlü>/licenses/` altına kopyalanır; yayın paketi bunları içermeli.
 
+### Uygulanan yamalar
+
+FFmpeg 9.1'den sonra FFmpeg deposuna giren ama henüz bir sürümde olmayan 29 düzeltme `scripts/ffmpeg/patches` içindedir. Kod değişiklikleri upstream commit'leriyle aynıdır; başlıklardaki e-posta adresleri çıkarıldı. Her dosyanın ilk satırında upstream commit numarası yazar. Yama tam oturmazsa derleme durur.
+
+| Dosyalar | Konu | Kaynak dal |
+|---|---|---|
+| 01–03, 06–10 | CAF çözümleyicisi: sınır ve taşma denetimleri | `release/9.1` |
+| 04, 11, 12 | HEVC: use-after-free, dizi dışı okuma | `release/9.1` |
+| 05 | ALAC: geçersiz örnek hızı | `release/9.1` |
+| 13 | ProRes RAW: use-after-free | `release/9.1` |
+| 14–25 | VVC/H.266 ve SEI: dizi dışı yazma ve okuma, use-after-free, sıfıra bölme, aşırı bellek | `release/9.1` |
+| 26, 27 | JPEG-LS: ilklenmemiş bellek (CVE-2026-125243), taşma | `master` |
+| 28, 29 | `paletteuse`: sonsuz özyineleme (CVE-2026-156415) | `master` |
+
+Bu düzeltmeleri içeren bir FFmpeg sürümü çıkınca klasör boşaltılır. `swscale` renk dönüşümündeki çökme (CVE-2026-150003) için upstream düzeltmesi yok; motor giriş renk birincillerini hep açıkça verdiği için denemelerde tetiklenmedi.
+
 ### Dağıtırken LGPL
 
 `pf-ffmpeg` uygulamadan ayrı bir program; Pathfinder onu yalnızca süreç olarak çalıştırır, ffmpeg kitaplıklarıyla bağlanmaz. Bu yüzden LGPL yükümlülükleri Pathfinder'ın kendi koduna (MIT OR Apache-2.0) geçmez; yükümlülükler `pf-ffmpeg`'in kendisi için geçerlidir. ffmpeg ve LAME bu ikilinin içine **statik** bağlı olduğundan LGPL 2.1 §6 gereği kullanıcı ikiliyi değiştirilmiş bir ffmpeg/LAME ile yeniden üretebilmelidir. Bunu sağlayan:
 
-1. Dağıtılan ikiliye karşılık gelen kaynakların tamamı: bu betik + `scripts/ffmpeg/check-gpu.sh` + `scripts/ffmpeg/keys` ve betikteki sabit arşivler (FFmpeg, LAME ve BSD/MIT/Zlib kütüphaneleri). `scripts/package-linux.sh` bunların tamamını `pathfinder-<sürüm>-corresponding-source.tar.gz` içinde paketler ve `PF_OFFLINE=1 PF_DOWNLOADS_DIR=<tarballs>` ile tamamen çevrimdışı yeniden derlenebilir.
-2. Yapılandırma satırı (yukarıda ve `buildconf.txt`'te). ffmpeg kaynağında değişiklik yok (yama uygulanmıyor).
+1. Dağıtılan ikiliye karşılık gelen kaynakların tamamı: bu betik + `scripts/ffmpeg/check-gpu.sh` + `scripts/ffmpeg/keys` + `scripts/ffmpeg/patches` ve betikteki sabit arşivler (FFmpeg, LAME ve BSD/MIT/Zlib kütüphaneleri). `scripts/package-linux.sh` bunların tamamını `pathfinder-<sürüm>-corresponding-source.tar.gz` içinde paketler ve `PF_OFFLINE=1 PF_DOWNLOADS_DIR=<tarballs>` ile tamamen çevrimdışı yeniden derlenebilir.
+2. Yapılandırma satırı (yukarıda ve `buildconf.txt`'te). ffmpeg kaynağına `scripts/ffmpeg/patches` içindeki yamalar uygulanır (aşağıda).
 3. Lisans metinleri (`licenses/`) pakette.
 4. ffmpeg'in denetim listesine göre: indirme sayfasında "This software uses code of FFmpeg licensed under the LGPLv2.1 and its source can be downloaded here" bağlantısı; "Hakkında" bölümünde "FFmpeg kitaplıklarını LGPLv2.1 altında kullanır"; tersine mühendislik yasağı yok (zaten MIT/Apache); yazımı "FFmpeg". Kullanıcı `pf-ffmpeg`'i kendi derlediğiyle değiştirebilir (uygulama dosyayı adıyla çağırır).
-5. GPL hiçbir parça yok (`libx264` vb. değil, OpenH264).
+5. GPL hiçbir parça yok (`libx264` vb. yok; CPU ile H.264 kodlaması isteğe bağlı Cisco OpenH264 bileşeniyle).
 
 `pf-ffmpeg` adı ffmpeg'in "önek/sonek eklemek serbest" kuralına uyuyor.
+
+## OpenH264 ara katmanı
+
+Mimari ve gerekçe: `docs/OPENH264-ARCHITECTURE.md`. Lisans: `docs/OPENH264-LICENSING.md`.
+
+- FFmpeg'in `libopenh264` kodlayıcısı derleme anında yalnızca `WelsCreateSVCEncoder`, `WelsDestroySVCEncoder` ve (configure denetimi için) `WelsGetCodecVersion` ister. Bunları `scripts/ffmpeg/openh264-shim/pf_openh264.c` sağlar; geri kalan her şey gerçek kütüphanenin işlev tablosundan gider. Bunun için FFmpeg'e yama gerekmez.
+- Ara katman kütüphaneyi yalnızca `PF_OPENH264_FD` ortam değişkenindeki dosya tanıtıcısından yükler (`dlopen("/proc/self/fd/N")`); yol, `PATH` ya da `LD_LIBRARY_PATH` araması yok. Tanıtıcıyı dönüştürme işçisi verir: Cisco ikilisini mühürlü bir memfd'ye kopyalar ve SHA-256'sını orada denetler.
+- `WelsGetCodecVersionEx` derlenen başlıkların sürümüyle (2.7) uyuşmazsa kütüphane bırakılır. Kütüphane yoksa ya da yüklenemezse kodlayıcı "Unable to create encoder" ile açılmaz (`pf-openh264:` iletisi); ffmpeg'in geri kalanı etkilenmez.
+- `libopenh264` çözücüsü kapalı (`--disable-decoder=libopenh264`): H.264 FFmpeg'in yerleşik `h264` çözücüsüyle çözülür.
+- `pf-ffmpeg` `libopenh264.so`'ya dinamik bağlı değil (`DT_NEEDED`'de yok): bileşen kurulu olmasa da ikili açılır.
+- Cisco'nun ikilisi hiçbir pakette, depoda ya da derleme önbelleğinde yok; derleme ve paketleme betikleri onu hiç indirmez. Testler onu yalnızca `PF_TEST_OPENH264` ile yolundan okur; yoksa ilgili testler "ATLANDI" yazar.
+- Paket doğrulaması (`scripts/verify-linux-packages.py`): `pf-ffmpeg`'de OpenH264 kodlayıcı kodu yok, ara katman izi (`pf-openh264:`, `PF_OPENH264_FD`) var, `DT_NEEDED`'de `libopenh264` yok, `buildconf.txt` ağ kapalı ve yalnızca `file`/`pipe` ile ikiliyle birebir aynı; hiçbir paket dosyasında (iç kaynak arşivleri dahil) Cisco ikilisi yok (ad, SONAME, SHA-256, `.bz2` içi). Paketsiz öz-test: `python3 scripts/verify-linux-packages.py --self-test-gates --ffmpeg <pf-ffmpeg> [--app <pathfinder>]`.
 
 ## Motor için notlar
 
@@ -223,22 +253,27 @@ kb/s ve VMAF (parantezde SSIM). OpenH264 ayarı: `-profile:v high -rc_mode quali
 
 **Öneri (VP9, ilk ölçüm; yerini `realtime`/`cpu-used 8`/`lag-in-frames 0` aldı, yukarıdaki nota bakın):** `-c:v libvpx-vp9 -b:v 0 -crf 32 -deadline good -cpu-used 4 -row-mt 1`, ses `-c:a libopus -b:a 128k`.
 
-## Windows için notlar (henüz yapılmadı)
+## Windows
 
-Betik şimdilik yalnızca `x86_64-unknown-linux-gnu` kabul eder; diğer üçlülerde açık bir hatayla durur. Windows derlemesi (Linux'tan MinGW-w64 çapraz derleme ya da MSYS2 içinde) için değişecekler:
+Uygulama MSVC ile (`x86_64-pc-windows-msvc`), `pf-ffmpeg.exe` ve `libmp3lame.dll` Linux'ta kapsayıcı içinde MinGW-w64 ile derlenir. Linux'taki gibi `pf-ffmpeg` ayrı bir süreç, LAME ise çalışma anında yüklenen kitaplıktır.
 
-- Üçlü `x86_64-pc-windows-msvc` (uygulama) ama ffmpeg MinGW ile derlenir (`x86_64-w64-mingw32-gcc`); `EXE=.exe`, çıktı `pf-ffmpeg.exe`.
-- ffmpeg: `--target-os=mingw32 --arch=x86_64 --cross-prefix=x86_64-w64-mingw32-` (çapraz derlemede `--enable-cross-compile`), `--enable-w32threads` (pthreads yerine), `--extra-ldflags=-static` (libgcc, libstdc++, winpthreads statik; yan DLL kalmasın).
-- OpenH264: `make OS=mingw_nt ARCH=x86_64` (çaprazda `CC`/`CXX`/`AR` önekli).
-- libvpx: `--target=x86_64-win64-gcc`.
-- zlib: `make -f win32/Makefile.gcc` ya da CMake; opus/LAME: `--host=x86_64-w64-mingw32`.
-- dav1d: meson çapraz dosyası (`--cross-file`), ya da MSYS2'nin meson/ninja'sı.
-- `strip` → `x86_64-w64-mingw32-strip`; `ldd` denetimi yerine `objdump -p | grep 'DLL Name'` ile yalnızca sistem DLL'leri (KERNEL32, msvcrt/ucrt, bcrypt, USER32 vb.) beklenir.
-- ffmpeg'in denetim listesi Windows'ta DLL ile dinamik bağlamayı önerir; bizdeki model (ayrı, açık kaynaklı, yeniden üretilebilir `.exe`) Linux'takiyle aynı gerekçeyle LGPL'ye uygun.
-- Süreç yönetimi: Linux'taki `PR_SET_PDEATHSIG` yerine iş nesnesi (Job Object, `KILL_ON_JOB_CLOSE`) — motorun işi.
+1. Linux'ta: `scripts/build-ffmpeg-windows.sh` (Docker ister). Çıktı `target/windows-yan`; Windows makinesinde aynı yere kopyalanır.
+2. Windows'ta denetim: `scripts\windows\check.ps1` (Rust, NASM, CMake, Visual Studio C++ araçları, Node ve Python gerekir).
+3. Windows'ta paket: `scripts\windows\package.ps1`. Çıktı `target\windows-paket\cikti`: kurulum programı (kullanıcıya özel, yönetici izni istemez) ve kurulumsuz ZIP. İkisi de imzasızdır; Windows ilk açılışta SmartScreen uyarısı gösterebilir.
+4. Paket denetimi: `scripts/windows/verify-package.py` (paket betiği kendisi çağırır). Yan ikililerin SHA-256'sı, DLL içe aktarımları, OpenH264 ikilisi, indirme adresleri, derleyen kişinin klasör yolları ve lisans bildirimleri; `--self-test` bozulmuş kopyaların reddedildiğini gösterir.
+
+Linux'tan farkları:
+
+- **CPU H.264:** Windows'un kendi kodlayıcısı (`h264_mf`, Media Foundation). Cisco OpenH264 kullanılmaz, Ayarlar'da da görünmez. 46 pikselden kısa kenarı kabul etmediğinden daha küçük video tam katına büyütülür. Media Foundation içermeyen Windows "N" sürümlerinde Media Feature Pack gerekir; yoksa hata `needsMediaPack`.
+- **FFmpeg yaması (yalnızca Windows):** `libavcodec/mf_utils.h` VT_BOOL değerini 1 olarak veriyor; Windows kodlayıcısı yalnızca `VARIANT_TRUE` (-1) kabul ettiğinden CABAC sessizce açılmıyordu. Betik düzeltir.
+- **Ekran kartı:** önce NVENC, sonra kart üreticisinin adıyla Vulkan. VAAPI yok. Kart yuvası doluysa iş beklemeden CPU'da yapılır.
+- **WebView2:** arayüz Windows'un WebView2 bileşenini kullanır (Windows 11'de hazır gelir). Yoksa kurulum programı onu Microsoft'tan indirir; kurulumun tek ağ adımı budur. Kurulumsuz ZIP indirmez.
+- **Derleme bayrakları:** `cmake` paketi MSVC'de Release bayraklarını ezdiğinden Opus `/O2`'siz derleniyordu (çözme iki kat yavaş, çıktı aynı); paket betiği `CL` ile ekler. Kaynak yolları `--remap-path-prefix` ve `/d1trimfile` ile silinir.
+- **Süreç ağacı:** `PR_SET_PDEATHSIG` yerine iş nesnesi (`crates/pf-convert/src/win.rs`): uygulama çökse de işçi ve `pf-ffmpeg` biter.
+- **Denetim:** `.exe` Linux'ta çalıştırılamadığından derleme betiği yapılandırmaya ve içe aktarılan DLL'lere bakar; protokol, lisans ve kodlayıcı denetimi `check.ps1` içindedir.
 
 ## Açık işler
 
-- glibc sürüm tabanı: yayın ikilisi (uygulama + `pf-ffmpeg` + `libmp3lame.so.0`) Ubuntu 22.04 (`glibc >= 2.35`) tabanlı ortamda derlenir.
+- glibc sürüm tabanı: yayın ikilisi (uygulama + `pf-ffmpeg` + `libmp3lame.so.0`) Ubuntu 22.04 (`glibc >= 2.35`) tabanlı ortamda derlenir (`scripts/release-docker.sh`).
 - Bulanık test (bozuk video dosyaları): `pf-ffmpeg` işçi süreçten ayrı süreç olarak çalıştığı için çökme uygulamayı etkilemez.
 - Karşılık gelen kaynak arşivi (`pathfinder-<sürüm>-corresponding-source.tar.gz`) `scripts/package-linux.sh` tarafından üretilir ve çevrimdışı (`PF_OFFLINE=1`) yeniden derlenebilir.

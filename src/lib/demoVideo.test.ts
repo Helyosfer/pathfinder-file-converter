@@ -23,6 +23,17 @@ describe('demo video plans', () => {
     expect(h264).toBeGreaterThan(copy * 3);
   });
 
+  it('needs the optional H.264 component only when encoding to MP4/MOV/MKV', () => {
+    const webm = demoVideoOf('klip.webm')!;
+    expect(videoPlan(webm, 'mp4', { noH264: true }).error).toBe('needsH264');
+    expect(videoPlan(webm, 'mov', { noH264: true }).error).toBe('needsH264');
+    expect(videoPlan(webm, 'mp4').error).toBeUndefined();
+    // Akış kopyası, WebM ve GIF bileşene bağlı değil.
+    expect(videoPlan(mp4, 'mov', { noH264: true }).error).toBeUndefined();
+    expect(videoPlan(mp4, 'webm', { noH264: true }).error).toBeUndefined();
+    expect(videoPlan(mp4, 'gif', { noH264: true }).error).toBeUndefined();
+  });
+
   it('speed scales the whole plan', () => {
     expect(totalMs(videoPlan(mp4, 'webm', { speed: 4 }))).toBeCloseTo(totalMs(videoPlan(mp4, 'webm')) / 4, -2);
   });

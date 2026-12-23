@@ -23,6 +23,14 @@ lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
 
+# SSD'yi korumak için: tam hata ayıklama bilgisi her test programını ~1 GB yapıyordu (%93'ü bu
+# bilgi) ve artımlı derleme önbelleği her değişiklikte yeniden yazılıyordu. Satır tablosu hata
+# izinde dosya ve satır numarasını korur. Hata ayıklayıcı gerekirse tek seferlik:
+# CARGO_PROFILE_DEV_DEBUG=full cargo build
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
 # Bağımlılıklar (çözücüler) yazarlarının sınadığı ve bulanık testten (fuzz) geçirdiği gibi
 # derlenir: en iyileştirilmiş, taşma ve hata ayıklama denetimleri kapalı. Bu denetimler
 # açıkken zune-heic bozuk dosyalarda çok daha sık panikliyor ve donuyordu (1600 bozuk
@@ -30,6 +38,7 @@ strip = "debuginfo"
 # karşı asıl koruma, her dönüşümün ayrı süreçte çalışmasıdır (src-tauri/src/worker.rs).
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 debug-assertions = false
 overflow-checks = false
 

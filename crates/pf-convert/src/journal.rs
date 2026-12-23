@@ -17,8 +17,14 @@
 //!   dosya defterden sonra oluşturulmuş olmalı;
 //! - aynı PID'li canlı bir defter yok.
 //!
+//! Çok sayfalı çıktı klasörleri de deftere girer: klasör oluşturulunca kimliği (`D`), her sayfa
+//! yazılmadan önce yolu (`Q`) ve yazılınca kimliği (`F`), iş tamamlanınca klasör (`C`). Ölü defterde
+//! tamamlanmamış klasörün yalnızca kayıtlı sayfaları silinir; klasör ancak boş kalırsa (özyinelemesiz
+//! `remove_dir`) gider. Kullanıcının eklediği bir dosya varsa klasör ve o dosya kalır.
+//!
 //! Deftere girmemiş hiçbir dosyaya, başka uygulamaların ya da kullanıcının dosyalarına ve
-//! süren dönüşümlerin dosyalarına dokunulmaz. Klasörler asla silinmez.
+//! süren dönüşümlerin dosyalarına dokunulmaz. Silme bir hatayla başarısız olursa (ör. salt okunur
+//! klasör) defter silinmez: sonraki açılışta yeniden denenir. Defter klasörü 0700, defter 0600.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -61,11 +67,25 @@ pub fn init(dir: &Path) -> io::Result<()> {
     if slot.is_some() {
         return Ok(());
     }
-    fs::create_dir_all(dir)?;
+    *slot = Some(open_new(dir)?);
+    Ok(())
+}
+
+/// Defter klasörünü (0700) hazırlar, yeni defteri (0600) kilitli olarak açar.
+fn open_new(dir: &Path) -> io::Result<Open> {
+    let mut b = fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        b.mode(0o700);
+    }
+    b.create(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+        // Önceden (eski sürümle) oluşmuş klasör de yalnızca sahibine açık olsun.
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     }
     let pid = std::process::id();
     let stamp = SystemTime::now()
@@ -75,10 +95,14 @@ pub fn init(dir: &Path) -> io::Result<()> {
     // kilitsiz bir an bile görmez (kilit dosyanın kendisinde, ad değişince korunur).
     let hidden = dir.join(format!(".acilis-{pid}-{stamp}"));
     let path = dir.join(format!("{pid}-{stamp}.{EXT}"));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&hidden)?;
+    let mut o = OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut file = o.open(&hidden)?;
     if let Err(e) = file.try_lock() {
         let _ = fs::remove_file(&hidden);
         return Err(io::Error::other(e.to_string()));
@@ -87,8 +111,7 @@ pub fn init(dir: &Path) -> io::Result<()> {
     file.sync_all()?;
     fs::rename(&hidden, &path)?;
     sync_dir(dir);
-    *slot = Some(Open { file, path });
-    Ok(())
+    Ok(Open { file, path })
 }
 
 /// Defter açıksa bir satır ekler ve diske işler.
@@ -119,13 +142,51 @@ pub(crate) fn not_ours(path: &Path) {
 /// Geçici dosya oluşturulduktan hemen sonra: kimliği (aygıt, inode) kaydedilir.
 pub(crate) fn created(path: &Path) {
     let Some(enc) = encode(path) else { return };
-    #[cfg(unix)]
-    if let Ok(m) = fs::symlink_metadata(path) {
-        use std::os::unix::fs::MetadataExt;
-        append(&format!("I\t{}\t{}\t{enc}\n", m.dev(), m.ino()));
+    if let Some((dev, ino)) = identity(path) {
+        append(&format!("I\t{dev}\t{ino}\t{enc}\n"));
     }
-    #[cfg(not(unix))]
-    let _ = enc;
+}
+
+#[cfg(unix)]
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    fs::symlink_metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
+/// Windows'ta karşılığı birim seri numarası ve dosya numarası.
+#[cfg(windows)]
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    crate::win::file_id(path)
+}
+
+/// Çok sayfalı çıktı klasörü bu iş için yeni oluşturuldu.
+pub(crate) fn dir_created(path: &Path) {
+    let Some(enc) = encode(path) else { return };
+    if let Some((dev, ino)) = identity(path) {
+        append(&format!("D\t{dev}\t{ino}\t{enc}\n"));
+    }
+}
+
+/// Klasöre sayfa yazılmadan hemen önce.
+pub(crate) fn page_intent(path: &Path) {
+    if let Some(enc) = encode(path) {
+        append(&format!("Q\t{enc}\n"));
+    }
+}
+
+/// Sayfa dosyası oluşturuldu.
+pub(crate) fn page_created(path: &Path) {
+    let Some(enc) = encode(path) else { return };
+    if let Some((dev, ino)) = identity(path) {
+        append(&format!("F\t{dev}\t{ino}\t{enc}\n"));
+    }
+}
+
+/// Klasör tamamlandı (kullanıcıya teslim edildi): temizleyici ona dokunmaz.
+pub(crate) fn committed(path: &Path) {
+    if let Some(enc) = encode(path) {
+        append(&format!("C\t{enc}\n"));
+    }
 }
 
 /// İş normal bittiğinde: defter silinir (kalan geçici dosya yoktur; `TempFile` kendini siler).
@@ -194,6 +255,11 @@ struct Entry {
     started: u64,
     intents: Vec<PathBuf>,
     ids: HashMap<PathBuf, (u64, u64)>,
+    /// Çok sayfalı çıktı klasörleri (kimlikleriyle), sayfa niyetleri ve kimlikleri, tamamlananlar.
+    dirs: Vec<(PathBuf, (u64, u64))>,
+    pages: Vec<PathBuf>,
+    page_ids: HashMap<PathBuf, (u64, u64)>,
+    done_dirs: HashSet<PathBuf>,
 }
 
 fn parse(file: &File) -> Option<Entry> {
@@ -210,6 +276,10 @@ fn parse(file: &File) -> Option<Entry> {
         started,
         intents: Vec::new(),
         ids: HashMap::new(),
+        dirs: Vec::new(),
+        pages: Vec::new(),
+        page_ids: HashMap::new(),
+        done_dirs: HashSet::new(),
     };
     let mut not_ours = HashSet::new();
     for line in lines {
@@ -230,6 +300,26 @@ fn parse(file: &File) -> Option<Entry> {
             ["I", dev, ino, p] => {
                 if let (Ok(d), Ok(i), Some(p)) = (dev.parse(), ino.parse(), decode(p)) {
                     e.ids.insert(p, (d, i));
+                }
+            }
+            ["D", dev, ino, p] => {
+                if let (Ok(d), Ok(i), Some(p)) = (dev.parse(), ino.parse(), decode(p)) {
+                    e.dirs.push((p, (d, i)));
+                }
+            }
+            ["Q", p] => {
+                if let Some(p) = decode(p) {
+                    e.pages.push(p);
+                }
+            }
+            ["F", dev, ino, p] => {
+                if let (Ok(d), Ok(i), Some(p)) = (dev.parse(), ino.parse(), decode(p)) {
+                    e.page_ids.insert(p, (d, i));
+                }
+            }
+            ["C", p] => {
+                if let Some(p) = decode(p) {
+                    e.done_dirs.insert(p);
                 }
             }
             _ => {}
@@ -265,30 +355,84 @@ fn safe_to_remove(p: &Path, e: &Entry) -> bool {
     if !m.file_type().is_file() {
         return false;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        // SAFETY: geteuid her zaman başarılıdır, yan etkisi yoktur.
-        if m.uid() != unsafe { libc::geteuid() } {
-            return false;
-        }
-        match e.ids.get(p) {
-            Some(&(dev, ino)) => {
-                if m.dev() != dev || m.ino() != ino {
-                    return false;
-                }
-            }
-            None => {
-                // Kimlik yazılamadan çökülmüş: dosya en azından defterden sonra oluşmuş olmalı.
-                if (m.mtime().max(0) as u64) + CLOCK_SLACK < e.started {
-                    return false;
-                }
-            }
+    ours(p, &m, e.ids.get(p).copied(), e.started)
+}
+
+/// Dosya bu kullanıcıya ait sıradan bir dosya mı, kimliği tutuyor mu (kimlik yoksa defterden sonra
+/// mı oluşmuş). `safe_to_remove`'un ad kuralı dışındaki kısmı.
+#[cfg(unix)]
+fn ours(_p: &Path, m: &fs::Metadata, id: Option<(u64, u64)>, started: u64) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: geteuid her zaman başarılıdır, yan etkisi yoktur.
+    if m.uid() != unsafe { libc::geteuid() } {
+        return false;
+    }
+    match id {
+        Some((dev, ino)) => m.dev() == dev && m.ino() == ino,
+        // Kimlik yazılamadan çökülmüş: dosya en azından defterden sonra oluşmuş olmalı.
+        None => (m.mtime().max(0) as u64) + CLOCK_SLACK >= started,
+    }
+}
+
+/// Windows'ta sahiplik ayrıca sorulmaz: defter kullanıcının kendi `%LOCALAPPDATA%` klasöründedir.
+#[cfg(windows)]
+fn ours(p: &Path, m: &fs::Metadata, id: Option<(u64, u64)>, started: u64) -> bool {
+    match id {
+        Some(id) => identity(p) == Some(id),
+        None => m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .is_some_and(|d| d.as_secs() + CLOCK_SLACK >= started),
+    }
+}
+
+/// Tamamlanmamış çok sayfalı çıktı klasörü hâlâ bizim oluşturduğumuz klasör mü.
+fn dir_is_ours(dir: &Path, id: (u64, u64)) -> bool {
+    let Ok(m) = fs::symlink_metadata(dir) else {
+        return false;
+    };
+    if !dir.is_absolute() || !m.file_type().is_dir() {
+        return false;
+    }
+    ours(dir, &m, Some(id), 0)
+}
+
+/// Kayıtlı bir sayfanın silinmesi güvenli mi: bizim klasörümüzün doğrudan içinde, bizim
+/// oluşturduğumuz sıradan dosya.
+fn page_safe_to_remove(p: &Path, e: &Entry, dir: &Path) -> bool {
+    if p.parent() != Some(dir) {
+        return false;
+    }
+    let Ok(m) = fs::symlink_metadata(p) else {
+        return false;
+    };
+    if !m.file_type().is_file() {
+        return false;
+    }
+    ours(p, &m, e.page_ids.get(p).copied(), e.started)
+}
+
+/// Silme sonucu: silindi, zaten yoktu ya da (yeniden denenmeli) başarısız.
+fn remove(p: &Path, out: &mut Sweep, failed: &mut bool) {
+    match fs::remove_file(p) {
+        Ok(()) => out.removed.push(p.to_path_buf()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(_) => {
+            *failed = true;
+            out.kept.push(p.to_path_buf());
         }
     }
-    #[cfg(not(unix))]
-    let _ = m;
-    true
+}
+
+/// `dir` altında `pid` sürecine ait bir defter (ya da açılmakta olan defter) var mı.
+pub fn has_journal_of(dir: &Path, pid: u32) -> bool {
+    let (a, b) = (format!("{pid}-"), format!(".acilis-{pid}-"));
+    fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+        let n = e.file_name();
+        let n = n.to_string_lossy();
+        (n.starts_with(&a) && n.ends_with(&format!(".{EXT}"))) || n.starts_with(&b)
+    })
 }
 
 /// `dir` altındaki sahibi ölmüş defterleri işler; güvenli olan geçici dosyaları siler.
@@ -331,6 +475,8 @@ pub fn sweep(dir: &Path) -> Sweep {
             // Tanınmayan biçim: kendi dosyamız olmayabilir, dokunulmaz.
             continue;
         };
+        let live = live_pids.contains(&e.pid);
+        let mut failed = false;
         let mut seen = HashSet::new();
         let candidates = e
             .intents
@@ -338,19 +484,46 @@ pub fn sweep(dir: &Path) -> Sweep {
             .chain(e.ids.keys())
             .filter(|p| seen.insert(p.to_path_buf()));
         for p in candidates {
-            if live_pids.contains(&e.pid) || !safe_to_remove(p, &e) {
+            if live || !safe_to_remove(p, &e) {
                 if fs::symlink_metadata(p).is_ok() {
                     out.kept.push(p.clone());
                 }
                 continue;
             }
-            if fs::remove_file(p).is_ok() {
-                out.removed.push(p.clone());
+            remove(p, &mut out, &mut failed);
+        }
+        // Tamamlanmamış çok sayfalı klasörler: yalnızca kayıtlı sayfalar, sonra boşsa klasör.
+        for (d, id) in &e.dirs {
+            if live || e.done_dirs.contains(d) || !dir_is_ours(d, *id) {
+                continue;
+            }
+            let mut seen = HashSet::new();
+            for p in e.pages.iter().chain(e.page_ids.keys()) {
+                if !seen.insert(p.clone()) || p.parent() != Some(d.as_path()) {
+                    continue;
+                }
+                if page_safe_to_remove(p, &e, d) {
+                    remove(p, &mut out, &mut failed);
+                } else if fs::symlink_metadata(p).is_ok() {
+                    out.kept.push(p.clone());
+                }
+            }
+            match fs::remove_dir(d) {
+                Ok(()) => out.removed.push(d.clone()),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                // İçinde başka bir şey var (kullanıcının dosyası): klasör kalır, yeniden denenmez.
+                Err(err) if err.kind() == io::ErrorKind::DirectoryNotEmpty => {
+                    out.kept.push(d.clone())
+                }
+                Err(_) => {
+                    failed = true;
+                    out.kept.push(d.clone());
+                }
             }
         }
         // Defter, kilidi tutulurken silinir: aynı anda çalışan ikinci bir temizleyici onu
-        // ya hiç bulamaz ya da kilitli görüp atlar.
-        if !live_pids.contains(&e.pid) && fs::remove_file(&path).is_ok() {
+        // ya hiç bulamaz ya da kilitli görüp atlar. Silme başarısızsa defter kalır (yeniden denenir).
+        if !live && !failed && fs::remove_file(&path).is_ok() {
             out.journals += 1;
         }
         drop(file);
@@ -374,11 +547,9 @@ mod tests {
         p
     }
 
-    #[cfg(unix)]
     fn id_line(p: &Path) -> String {
-        use std::os::unix::fs::MetadataExt;
-        let m = fs::metadata(p).unwrap();
-        format!("I\t{}\t{}\t{}", m.dev(), m.ino(), encode(p).unwrap())
+        let (dev, ino) = identity(p).unwrap();
+        format!("I\t{dev}\t{ino}\t{}", encode(p).unwrap())
     }
 
     fn p_line(p: &Path) -> String {
@@ -404,7 +575,6 @@ mod tests {
         assert!(!name_matches(Path::new("/x/foto.jpg"), 41));
     }
 
-    #[cfg(unix)]
     #[test]
     fn dead_journal_removes_only_its_own_recorded_temp_files() {
         let data = tempfile::tempdir().unwrap();
@@ -435,6 +605,7 @@ mod tests {
         fs::write(&replaced, b"yeni").unwrap();
         // Sembolik bağ ve klasör: dokunulmaz.
         let link = o.join(format!(".pathfinder-{pid}-3.tmp"));
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&user, &link).unwrap();
         let dir = o.join(format!(".pathfinder-{pid}-4.tmp"));
         fs::create_dir(&dir).unwrap();
@@ -465,11 +636,11 @@ mod tests {
         for kept in [&user, &unlisted, &other_pid, &replaced, &dir] {
             assert!(kept.exists(), "{kept:?}");
         }
+        #[cfg(unix)]
         assert!(fs::symlink_metadata(&link).is_ok());
         assert_eq!(fs::read(&user).unwrap(), b"kullanici");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_name_that_turned_out_to_be_taken_is_never_removed() {
         let data = tempfile::tempdir().unwrap();
@@ -489,7 +660,6 @@ mod tests {
         assert_eq!(fs::read(&taken).unwrap(), b"baskasinin");
     }
 
-    #[cfg(unix)]
     #[test]
     fn intent_only_file_older_than_the_journal_is_kept() {
         let data = tempfile::tempdir().unwrap();
@@ -504,7 +674,6 @@ mod tests {
         assert!(old.exists());
     }
 
-    #[cfg(unix)]
     #[test]
     fn live_journal_and_its_pid_are_left_alone() {
         let data = tempfile::tempdir().unwrap();
@@ -550,7 +719,6 @@ mod tests {
         assert_eq!(sweep(&data.path().join("yok")), Sweep::default());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_torn_last_line_does_not_stop_the_sweep() {
         let data = tempfile::tempdir().unwrap();
@@ -598,5 +766,141 @@ mod tests {
         assert_eq!(total, 20);
         assert!(tmps.iter().all(|t| !t.exists()));
         assert_eq!(fs::read_dir(data.path()).unwrap().count(), 0);
+    }
+
+    /// Çökmede yarım kalan çok sayfalı çıktı klasörü: deftere kayıtlı sayfalar ve boş kalan klasör
+    /// silinir; kayıtsız bir dosya varsa klasör (ve o dosya) kalır; tamamlanmış (C) klasöre dokunulmaz.
+    #[test]
+    fn crashed_pages_dirs_are_cleaned_only_when_fully_ours() {
+        let j = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let id = |p: &Path| {
+            let (dev, ino) = identity(p).unwrap();
+            format!("{dev}\t{ino}")
+        };
+        let mut lines = Vec::new();
+        let mut make = |name: &str, extra: bool, committed: bool| {
+            let dir = out.path().join(name);
+            fs::create_dir(&dir).unwrap();
+            lines.push(format!("D\t{}\t{}", id(&dir), encode(&dir).unwrap()));
+            let page = dir.join("sayfa-1.png");
+            lines.push(format!("Q\t{}", encode(&page).unwrap()));
+            fs::write(&page, b"1").unwrap();
+            lines.push(format!("F\t{}\t{}", id(&page), encode(&page).unwrap()));
+            if extra {
+                fs::write(dir.join("kullanici.txt"), b"benim").unwrap();
+            }
+            if committed {
+                lines.push(format!("C\t{}", encode(&dir).unwrap()));
+            }
+            dir
+        };
+        let gone = make("yarim", false, false);
+        let mixed = make("karisik", true, false);
+        let done = make("bitmis", false, true);
+        journal(j.path(), 999_991, now_secs() - 5, &lines);
+        let s = sweep(j.path());
+        assert!(!gone.exists(), "{s:?}");
+        assert!(mixed.join("kullanici.txt").exists());
+        assert!(!mixed.join("sayfa-1.png").exists(), "{s:?}");
+        assert!(
+            done.join("sayfa-1.png").exists(),
+            "tamamlanmış çıktı silindi"
+        );
+        assert_eq!(s.journals, 1);
+    }
+
+    /// Silme başarısız olursa (salt okunur klasör) dosya da defter de kalır: sonraki açılışta
+    /// yeniden denenir; kullanıcı dosyası etkilenmez.
+    #[cfg(unix)]
+    #[test]
+    fn failed_removal_keeps_the_journal_for_the_next_start() {
+        use std::os::unix::fs::PermissionsExt;
+        // root olarak izin denetimi yoktur.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let j = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let tmp = out.path().join(".pathfinder-999992-0.tmp");
+        fs::write(&tmp, b"yarim").unwrap();
+        let user = out.path().join("foto.jpg");
+        fs::write(&user, b"kullanici").unwrap();
+        let k = journal(
+            j.path(),
+            999_992,
+            now_secs() - 5,
+            &[format!("P\t{}", encode(&tmp).unwrap()), id_line(&tmp)],
+        );
+        fs::set_permissions(out.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        let s = sweep(j.path());
+        fs::set_permissions(out.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(tmp.exists() && k.exists(), "{s:?}");
+        assert_eq!(s.journals, 0);
+        assert_eq!(fs::read(&user).unwrap(), b"kullanici");
+        // Yeniden denemede silinir.
+        let s = sweep(j.path());
+        assert!(!tmp.exists() && !k.exists(), "{s:?}");
+        assert_eq!(fs::read(&user).unwrap(), b"kullanici");
+    }
+
+    /// Windows'ta dosyayı başka bir program (paylaşmadan) açık tutuyorsa silinemez: defter kalır,
+    /// sonraki açılışta silinir.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_open_is_retried_on_the_next_start() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let j = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let tmp = out.path().join(".pathfinder-999992-0.tmp");
+        fs::write(&tmp, b"yarim").unwrap();
+        let k = journal(
+            j.path(),
+            999_992,
+            now_secs() - 5,
+            &[p_line(&tmp), id_line(&tmp)],
+        );
+        let holder = File::options().read(true).share_mode(0).open(&tmp).unwrap();
+        let s = sweep(j.path());
+        assert!(tmp.exists() && k.exists(), "{s:?}");
+        assert_eq!(s.journals, 0);
+        drop(holder);
+        let s = sweep(j.path());
+        assert!(!tmp.exists() && !k.exists(), "{s:?}");
+    }
+
+    /// Defter klasörü 0700, defter 0600 (umask ne olursa olsun). Alt süreç başlatılmaz: başka
+    /// testlerin tuttuğu `flock` kilitleri fork ile exec arasında alt sürece kopyalanıp kilidin
+    /// düşmesini geciktirirdi.
+    #[cfg(unix)]
+    #[test]
+    fn journal_files_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("gecici");
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        let j = open_new(&dir).unwrap();
+        let mode = |p: &Path| fs::symlink_metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&j.path), 0o600);
+        drop(j);
+    }
+
+    #[test]
+    fn journal_of_a_pid_is_found_by_name() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(!has_journal_of(d.path(), 42));
+        fs::write(d.path().join("420-1.kayit"), b"").unwrap();
+        fs::write(d.path().join("42-1.txt"), b"").unwrap();
+        assert!(
+            !has_journal_of(d.path(), 42),
+            "başka pid ya da uzantı sayılmaz"
+        );
+        fs::write(d.path().join(".acilis-42-9"), b"").unwrap();
+        assert!(has_journal_of(d.path(), 42));
+        fs::remove_file(d.path().join(".acilis-42-9")).unwrap();
+        fs::write(d.path().join("42-7.kayit"), b"").unwrap();
+        assert!(has_journal_of(d.path(), 42));
     }
 }

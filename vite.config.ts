@@ -33,7 +33,7 @@ export default defineConfig(({ command }) => {
     plugins: [react(), tailwindcss(), ...(demo ? [demoIpcPlugin()] : [])],
     clearScreen: false,
     server: { port: 1420, strictPort: true },
-    // Paralel ajanların geçici çalışma kopyaları (.claude/worktrees) test edilmez.
+    // Depo içindeki yerel çalışma kopyaları (.claude/) test edilmez.
     test: { environment: 'jsdom', setupFiles: ['src/test-setup.ts'], exclude: [...configDefaults.exclude, '.claude/**'] },
   };
 });

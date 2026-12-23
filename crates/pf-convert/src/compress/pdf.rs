@@ -76,6 +76,9 @@ const MAX_FIX: usize = 5;
 pub(crate) struct Job<'a> {
     pub data: Vec<u8>,
     pub limit: u64,
+    /// Belge bilgileri, XMP ve gömülü JPEG'lerin EXIF'i korunsun mu (`Options::keep_metadata`);
+    /// varsayılan `false`: `doc::strip_metadata`.
+    pub keep_metadata: bool,
     pub deadline: Instant,
     pub ctl: &'a Control<'a>,
 }
@@ -84,12 +87,18 @@ pub(crate) fn run(job: Job<'_>) -> Result<Found, ConvertError> {
     let Job {
         data,
         limit,
+        keep_metadata,
         deadline,
         ctl,
     } = job;
     let progress = Progress::new(ctl);
     let mut doc = doc::load(&data)?;
     drop(data);
+    // PDF/A-1 olup olmadığı XMP'den okunur: meta veri atılmadan önce.
+    let modern = !doc::is_pdfa1(&doc);
+    if !keep_metadata {
+        doc::strip_metadata(&mut doc);
+    }
     let pages = doc.get_pages().len();
     ctl.check()?;
     progress.set(0.05);
@@ -100,7 +109,6 @@ pub(crate) fn run(job: Job<'_>) -> Result<Found, ConvertError> {
     progress.set(0.08);
 
     doc::lossless(&mut doc, ctl, &|f| progress.set(0.08 + 0.12 * f))?;
-    let modern = !doc::is_pdfa1(&doc);
     let base = doc::save(&mut doc, modern)?;
     ctl.check()?;
     progress.set(0.2);

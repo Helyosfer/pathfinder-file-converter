@@ -46,6 +46,25 @@ pub enum ConvertError {
     /// Gerekli yardımcı program (video için `pf-ffmpeg`) kurulu değil ya da çalışmıyor.
     #[error("a required component is not installed")]
     MissingComponent,
+    /// H.264 CPU kodlaması gerekiyor ama isteğe bağlı OpenH264 bileşeni kurulu ya da etkin
+    /// değil. ffmpeg hiç başlatılmadan verilir; arkada dosya kalmaz.
+    #[error("the optional H.264 component is needed")]
+    NeedsH264,
+    /// OpenH264 bileşeni bozuk: dosya resmi manifestle (boyut, SHA-256) uyuşmuyor, normal
+    /// dosya değil ya da ffmpeg onu yükleyemedi. Kendiliğinden yeniden indirilmez.
+    #[error("the H.264 component is damaged")]
+    H264Broken,
+    /// Windows'un kendi H.264 kodlayıcısı yok: Media Foundation içermeyen "N" sürümleri.
+    #[error("the Windows video encoder is missing")]
+    NeedsMediaPack,
+    /// Ekran kartı kullanılabilir ama tek donanım yuvası dolu: sıra beklenmedi
+    /// ([`crate::WhenBusy`]) ya da yuvanın sahibi uzun süre hiç ilerlemedi.
+    #[error("the graphics card is in use")]
+    GpuBusy,
+    /// Donanım yuvasının kilit dosyası açılamıyor ya da kilitlenemiyor (izin, eksik dizin).
+    /// Kilitsiz kodlama yapılmaz; H.264 bileşeni eksikliğiyle karıştırılmaz.
+    #[error("the graphics card queue could not be set up")]
+    GpuLock,
 }
 
 impl ConvertError {
@@ -71,6 +90,11 @@ impl ConvertError {
             ConvertError::CannotReach => "cannotReach",
             ConvertError::Signed => "signed",
             ConvertError::MissingComponent => "missingComponent",
+            ConvertError::NeedsH264 => "needsH264",
+            ConvertError::H264Broken => "h264Broken",
+            ConvertError::NeedsMediaPack => "needsMediaPack",
+            ConvertError::GpuBusy => "gpuBusy",
+            ConvertError::GpuLock => "gpuLock",
         }
     }
 

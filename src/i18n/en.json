@@ -40,6 +40,8 @@
     "more": "More formats",
     "mismatch": "Actually {{label}}",
     "queued": "Waiting…",
+    "gpuWaiting": "Waiting for the GPU…",
+    "gpuWaitingHint": "The GPU is converting another video. This one starts by itself when it's free.",
     "running": "Converting to {{label}}… {{pct}}%",
     "compressing": "Compressing to {{limit}}… {{pct}}%",
     "runningHead": "Converting to {{label}}",
@@ -116,6 +118,8 @@
   "settings": {
     "title": "Settings",
     "close": "Close settings",
+    "saveFailed": "Settings could not be saved.",
+    "previousKept": "Your previous settings are still in effect.",
     "language": "Language",
     "output": {
       "title": "Save location",
@@ -144,7 +148,9 @@
       "checking": "Checking GPU…",
       "available": "Available: {{name}}",
       "missing": "No GPU found. Using the CPU.",
-      "hint": "Automatic uses the GPU for demanding H.264 conversions or when the CPU is slow."
+      "busy": "In use by another job right now. It will be checked again when needed.",
+      "hint": "Automatic uses the GPU for demanding H.264 conversions, when the CPU is slow, or when the H.264 component is not installed.",
+      "hintWindows": "Automatic uses the GPU for demanding H.264 conversions or when the CPU is slow."
     },
     "advanced": {
       "title": "Advanced mode",
@@ -154,7 +160,7 @@
       "seconds": "Compression search time (seconds)",
       "secondsHint": "Longer searches find slightly better quality within the size limit.",
       "keepMetadata": "Keep location and device info",
-      "keepMetadataHint": "When off, Pathfinder removes GPS location, phone model and capture date from photos and videos on every conversion. When on, they are copied to the output, so files you share may show where they were taken."
+      "keepMetadataHint": "When off, Pathfinder leaves location, device, dates and other tags out of converted photos, videos, audio (including cover art) and compressed PDFs; your source files are not changed. When on, they are copied to the output, so files you share may show where and when they were made and by whom."
     },
     "profiles": {
       "title": "Profiles",
@@ -167,6 +173,7 @@
       "maxSize": "Size limit (images & PDF)",
       "noLimit": "No limit",
       "badSize": "Enter a size in MB, for example 2 or 1.5.",
+      "incompatibleTarget": "Images will be skipped. Remove the size limit to use {{format}}.",
       "maxSizeHint": "Images and scanned PDFs are compressed to at most {{limit}}.",
       "output": "Save to",
       "outputDefault": "Default save location",
@@ -178,7 +185,8 @@
       "offlineNote": "Pathfinder never connects to the internet on its own. The buttons below only open your system browser when clicked.",
       "checkUpdates": "Check for updates",
       "feedback": "Send feedback / report bug",
-      "licenses": "Third-party licenses"
+      "licenses": "Third-party licenses",
+      "openh264License": "OpenH264 (Cisco) license"
     }
   },
   "firstRun": {
@@ -202,6 +210,83 @@
     "bench": "Test",
     "seconds": "{{value}} s",
     "recommended": "Recommended level:"
+  },
+  "components": {
+    "title": "Optional components"
+  },
+  "openh264": {
+    "name": "H.264 video support",
+    "state": {
+      "notInstalled": "Not installed",
+      "downloading": "Downloading…",
+      "downloadingPct": "Downloading {{pct}}%",
+      "on": "On",
+      "off": "Off",
+      "broken": "Damaged — download again",
+      "unsupported": "Not available on this system"
+    },
+    "version": "Version {{version}}",
+    "intro": "Some videos need Cisco's free OpenH264 component to be converted to MP4. Your files stay on your computer.",
+    "download": "Download from Cisco",
+    "downloadAgain": "Download again",
+    "license": "License information",
+    "use": "Use H.264 video support",
+    "remove": "Remove component",
+    "cancel": "Cancel download",
+    "progress": "Downloading the H.264 component",
+    "retry": "Try again",
+    "confirm": {
+      "title": "Download the OpenH264 component",
+      "source": "The component is downloaded directly from Cisco's official server (ciscobinary.openh264.org).",
+      "private": "Your videos and personal files are not sent anywhere.",
+      "ip": "Like any website, Cisco sees your IP address.",
+      "size": "Download size: about {{size}}.",
+      "offline": "No internet connection is needed afterwards.",
+      "cancel": "Cancel",
+      "go": "Download"
+    },
+    "licenseDialog": {
+      "title": "OpenH264 license (Cisco)",
+      "loading": "Loading…",
+      "failed": "The license text could not be loaded.",
+      "close": "Close"
+    },
+    "removeDialog": {
+      "title": "Remove the H.264 component?",
+      "text": "Only the downloaded component is removed. Your files, converted files and profiles stay as they are.",
+      "cancel": "Cancel",
+      "go": "Remove"
+    },
+    "needs": {
+      "title": "Additional video support needed",
+      "text": "This conversion needs additional video support. Download Cisco's OpenH264 component to continue converting to MP4, MOV and MKV.",
+      "offText": "H.264 video support is turned off. Turn it on to continue converting to MP4, MOV and MKV.",
+      "brokenText": "The H.264 video component is damaged. Download it again to continue converting to MP4, MOV and MKV.",
+      "readyText": "H.264 video support is on now. Convert the files again?",
+      "unsupportedText": "H.264 video support isn't available on this system. Choose another format.",
+      "cancel": "Cancel",
+      "other": "Other formats",
+      "download": "Download",
+      "turnOn": "Turn on",
+      "again": "Convert again",
+      "close": "Close"
+    },
+    "errors": {
+      "network": "Couldn't reach Cisco's server. Check your internet connection.",
+      "tls": "The secure connection to Cisco's server couldn't be verified. Nothing was installed.",
+      "timeout": "The download took too long and was stopped.",
+      "tooLarge": "The download was larger than expected and was discarded.",
+      "hashMismatch": "The downloaded file didn't match the official one and was discarded.",
+      "busy": "A download is already in progress.",
+      "cancelled": "Download cancelled.",
+      "write": "The component couldn't be saved.",
+      "diskFull": "The disk is full.",
+      "unsupported": "Not available on this system.",
+      "inUse": "A conversion is using the component right now. Try again when it finishes.",
+      "unsafePath": "The component folder looks unusual, so nothing was changed.",
+      "notInstalled": "The component isn't installed. Download it first.",
+      "internal": "Something went wrong. Please try again."
+    }
   },
   "errors": {
     "unknown": "Pathfinder doesn't recognise this file type.",
@@ -232,6 +317,11 @@
     "alreadySmall": "The file is already under this size.",
     "cannotReach": "The file can't be made this small in this format.",
     "missingComponent": "Video support isn't installed. Reinstall Pathfinder with video support.",
+    "needsH264": "This conversion needs the optional H.264 video component. You can download it in Settings.",
+    "h264Broken": "The H.264 video component is damaged. Download it again in Settings.",
+    "needsMediaPack": "The video encoder that comes with Windows is missing. Install the Media Feature Pack from Windows Settings, under Optional features.",
+    "gpuBusy": "The GPU is held by another job that isn't making progress. Try again later.",
+    "gpuLock": "The GPU queue couldn't be set up because the session's temporary folder isn't writable. Sign out, sign back in and try again.",
     "noVideo": "This file has no picture, so it can't become a GIF."
   }
 }

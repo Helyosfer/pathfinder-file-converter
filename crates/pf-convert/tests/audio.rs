@@ -19,6 +19,19 @@ fn run(src: &Path, to: Format) -> Result<Output, ConvertError> {
     )
 }
 
+fn run_keep(src: &Path, to: Format, keep_metadata: bool) -> Result<Output, ConvertError> {
+    let cancel = AtomicBool::new(false);
+    convert(
+        src,
+        to,
+        &Options {
+            keep_metadata,
+            ..Options::default()
+        },
+        &Control::new(&cancel, &|_| {}),
+    )
+}
+
 fn fixture(dir: &Path, name: &str) -> PathBuf {
     let src = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
@@ -345,16 +358,22 @@ fn raw_aac_is_read() {
     assert_eq!(w.frames(), 46_080);
 }
 
+/// Metin ASCII/UTF-8 ya da UTF-16LE (ID3v2.3) olarak geçiyor mu.
+fn has_text(hay: &[u8], text: &str) -> bool {
+    let utf16: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    contains(hay, text.as_bytes()) || contains(hay, &utf16)
+}
+
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
 
 #[test]
-fn tags_are_carried() {
+fn tags_are_carried_when_asked() {
     let d = tempfile::tempdir().unwrap();
     let mp3 = fixture(d.path(), "tone.mp3");
     for to in [Format::Flac, Format::Ogg] {
-        let out = fs::read(&run(&mp3, to).unwrap().files[0]).unwrap();
+        let out = fs::read(&run_keep(&mp3, to, true).unwrap().files[0]).unwrap();
         for tag in [
             "TITLE=Başlık",
             "ARTIST=Sanatçı",
@@ -366,12 +385,170 @@ fn tags_are_carried() {
         }
     }
     let m4a = fixture(d.path(), "tone.m4a");
-    let out = fs::read(&run(&m4a, Format::Mp3).unwrap().files[0]).unwrap();
+    let out = fs::read(&run_keep(&m4a, Format::Mp3, true).unwrap().files[0]).unwrap();
     assert_eq!(&out[..4], b"ID3\x03");
     // ID3v2.3'te Latin-1 dışı metin UTF-16 yazılır.
     let utf16: Vec<u8> = "Başlık".encode_utf16().flat_map(u16::to_le_bytes).collect();
     assert!(contains(&out, &utf16));
     assert!(contains(&out, b"TIT2") && contains(&out, b"TRCK"));
+}
+
+/// Ayırt edilebilir sentetik etiketler ve PNG kapakla 1 sn FLAC (`PF_FFMPEG` ile üretilir).
+fn tagged_flac(dir: &Path) -> PathBuf {
+    let ff = std::env::var_os("PF_FFMPEG")
+        .filter(|p| !p.is_empty())
+        .expect("PF_FFMPEG ayarlı değil (scripts/check.sh)");
+    let cover = dir.join("kapak.png");
+    let ok = std::process::Command::new(&ff)
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=32x32:d=1",
+            "-frames:v",
+            "1",
+        ])
+        .arg(&cover)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    let src = dir.join("etiketli.flac");
+    let ok = std::process::Command::new(&ff)
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=440:d=1:sample_rate=44100",
+            "-i",
+        ])
+        .arg(&cover)
+        .args([
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-ac",
+            "2",
+            "-c:a",
+            "flac",
+            "-c:v",
+            "copy",
+            "-disposition:v",
+            "attached_pic",
+            "-metadata",
+            "title=GIZLI-BASLIK",
+            "-metadata",
+            "artist=GIZLI-SANATCI",
+            "-metadata",
+            "album=GIZLI-ALBUM",
+            "-metadata",
+            "comment=GIZLI-YORUM",
+            "-metadata",
+            "date=1999-09-09",
+            "-metadata",
+            "KISISEL_IZ=GIZLI-OZEL",
+        ])
+        .arg(&src)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+    let b = fs::read(&src).unwrap();
+    for m in ["GIZLI-BASLIK", "GIZLI-YORUM", "1999-09-09", "GIZLI-OZEL"] {
+        assert!(contains(&b, m.as_bytes()), "kaynakta {m} yok");
+    }
+    assert!(contains(&b, b"\x89PNG"), "kaynakta kapak yok");
+    src
+}
+
+/// Varsayılan (koruma kapalı): ad, sanatçı, albüm, yorum, tarih, özel etiket ve kapak çıktıya geçmez;
+/// ses aynen çözülür. Koruma açıkken bilinen etiketler ve kapak geçer; özel etiketler hiçbir zaman.
+#[test]
+fn audio_metadata_is_removed_unless_asked() {
+    let d = tempfile::tempdir().unwrap();
+    let src = tagged_flac(d.path());
+    let before = fs::read(&src).unwrap();
+    // Tarih ID3v2.3'te yıl (TYER) olarak yazılır: yıl aranır.
+    let personal = [
+        "GIZLI-BASLIK",
+        "GIZLI-SANATCI",
+        "GIZLI-ALBUM",
+        "GIZLI-YORUM",
+        "1999",
+    ];
+    // FLAC çıktısı için kaynak: koruma açıkken üretilen (etiketli, kapaklı) MP3.
+    let tagged_mp3 = run_keep(&src, Format::Mp3, true).unwrap().files.remove(0);
+    for (src, to) in [
+        (&src, Format::Ogg),
+        (&src, Format::Mp3),
+        (&src, Format::Wav),
+        (&src, Format::M4a),
+        (&tagged_mp3, Format::Flac),
+    ] {
+        let out = run_keep(src, to, false).unwrap().files.remove(0);
+        let b = fs::read(&out).unwrap();
+        for m in personal.iter().chain(&["GIZLI-OZEL"]) {
+            assert!(!has_text(&b, m), "{to:?}: varsayılanda {m} kaldı");
+        }
+        assert!(
+            !contains(&b, b"\x89PNG"),
+            "{to:?}: varsayılanda kapak kaldı"
+        );
+        assert!(
+            !contains(&b, b"image/png"),
+            "{to:?}: varsayılanda kapak kaldı"
+        );
+        assert!(
+            !contains(&b, b"METADATA_BLOCK_PICTURE"),
+            "{to:?}: varsayılanda kapak kaldı"
+        );
+        // Ses okunabilir ve boyu aynı.
+        let w = if to == Format::Wav {
+            read_wav(&out)
+        } else {
+            let wav = run(&out, Format::Wav).unwrap().files.remove(0);
+            let w = read_wav(&wav);
+            fs::remove_file(&wav).unwrap();
+            w
+        };
+        assert_eq!(w.channels, 2, "{to:?}");
+        assert!(
+            (43_000..=45_500).contains(&w.frames()),
+            "{to:?}: {}",
+            w.frames()
+        );
+        fs::remove_file(&out).unwrap();
+
+        let out = run_keep(src, to, true).unwrap().files.remove(0);
+        let b = fs::read(&out).unwrap();
+        if to != Format::Wav {
+            // ffmpeg `comment`'i FLAC'a DESCRIPTION olarak yazar; Pathfinder açıklama alanını hiç
+            // taşımaz (koruma açıkken de). Diğer bilinen alanlar taşınır.
+            for m in personal.iter().filter(|m| **m != "GIZLI-YORUM") {
+                assert!(has_text(&b, m), "{to:?}: koruma açıkken {m} yok");
+            }
+            // OGG kapağı base64'lü METADATA_BLOCK_PICTURE yorumu olarak taşır.
+            let cover: &[u8] = if to == Format::Ogg {
+                b"METADATA_BLOCK_PICTURE"
+            } else {
+                b"\x89PNG"
+            };
+            // M4A'ya (ffmpeg yolu) kapak hiç taşınmaz.
+            if to != Format::M4a {
+                assert!(contains(&b, cover), "{to:?}: koruma açıkken kapak yok");
+            }
+        }
+        assert!(!has_text(&b, "GIZLI-OZEL"), "{to:?}: özel etiket taşındı");
+        fs::remove_file(&out).unwrap();
+    }
+    assert_eq!(fs::read(&src).unwrap(), before, "kaynak değişti");
 }
 
 #[test]

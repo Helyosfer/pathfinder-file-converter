@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
-use pf_convert::{Gpu, HwVideo};
+use pf_convert::{Gpu, HwVideo, SlotError, WhenBusy};
 use pf_core::Format;
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +47,14 @@ pub enum Job {
         /// Konum, cihaz ve tarih bilgileri çıktıya taşınsın mı (gelişmiş mod). Yoksa `false`.
         #[serde(default, skip_serializing_if = "is_false")]
         keep_metadata: bool,
+        /// Kurulu ve etkin OpenH264 bileşeninin yolu (`docs/OPENH264-ARCHITECTURE.md` §3.4).
+        /// İşçi dosyayı doğrulayıp mühürlü memfd'ye alır; yoksa H.264 CPU kodlaması `needsH264`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        openh264: Option<PathBuf>,
+        /// Ekran kartı doluyken bileşensiz iş: `wait` (yoksa da bu) işçide bekler, `report` ve
+        /// `defer` `gpuBusy` ile hemen döner (sıra ana süreçte, `gpu_queue.rs`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        when_busy: Option<WhenBusy>,
     },
     /// `src` resmini en çok `max_bytes` bayta sığdırır (`pf_convert::compress`); `to` yoksa
     /// biçim korunur. Arama süresi `budget_secs` saniye.
@@ -69,16 +77,9 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-impl Job {
-    /// İşin geçici dosya açabileceği klasör: işçi öldürülürse burası temizlenir.
-    fn work_dir(&self) -> Option<&Path> {
-        match self {
-            Job::Convert { src, out_dir, .. } | Job::Compress { src, out_dir, .. } => {
-                out_dir.as_deref().or(src.parent())
-            }
-            Job::Bench | Job::GpuProbe => None,
-        }
-    }
+/// Bu hedefe dönüşüm libopenh264 ile H.264 kodlayabilir mi (MP4/MOV/MKV'ye yeniden kodlama).
+fn may_encode_h264(to: Format) -> bool {
+    matches!(to, Format::Mp4 | Format::Mov | Format::Mkv)
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -86,6 +87,8 @@ impl Job {
 enum Msg {
     Gpu(Option<Gpu>),
     GpuStarted,
+    /// Ekran kartı sırası bekleniyor; beklerken yinelenir.
+    GpuWaiting,
     Progress(f32),
     Dir(PathBuf),
     Done {
@@ -96,6 +99,15 @@ enum Msg {
     /// Ölçüm süresi (ms).
     Bench(u64),
     Failed(String),
+}
+
+/// İşçinin ekran kartıyla ilgili bildirimi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuEvent {
+    /// Sıra bekleniyor (yinelenir).
+    Waiting,
+    /// Yuva alındı, donanım denemesi başlıyor.
+    Started,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -199,10 +211,17 @@ fn serve(input: impl BufRead, out: impl Write + Send) -> i32 {
         cancel: &cancel,
         progress: &progress,
         gpu_started: &|| send(&Msg::GpuStarted),
+        gpu_waiting: &|| send(&Msg::GpuWaiting),
         dir_created: &dir_created,
     };
     match job {
-        Job::GpuProbe => send(&Msg::Gpu(pf_convert::probe_bundled_gpu())),
+        Job::GpuProbe => match pf_convert::probe_bundled_gpu() {
+            Ok(gpu) => send(&Msg::Gpu(gpu)),
+            Err(e) => {
+                let e = pf_convert::ConvertError::from(e);
+                send(&Msg::Failed(e.code().to_string()));
+            }
+        },
         Job::Convert {
             src,
             to,
@@ -210,10 +229,26 @@ fn serve(input: impl BufRead, out: impl Write + Send) -> i32 {
             hw_video,
             gpu,
             keep_metadata,
+            openh264,
+            when_busy,
         } => {
+            // Bileşen yalnızca H.264'e çıkabilen hedeflerde yüklenir (resim, ses ve diğer video
+            // işleri ona bakmaz; bozuk bir bileşen onları bozmaz). Doğrulanamazsa iş burada biter.
+            let h264 = match openh264.filter(|_| may_encode_h264(to)) {
+                Some(path) => match pf_convert::openh264::H264Codec::load(&path) {
+                    Ok(c) => Some(std::sync::Arc::new(c)),
+                    Err(e) => {
+                        send(&Msg::Failed(e.code().to_string()));
+                        return 0;
+                    }
+                },
+                None => None,
+            };
             let opts = pf_convert::Options {
                 out_dir,
                 keep_metadata,
+                h264,
+                when_busy: when_busy.unwrap_or_default(),
                 ..pf_convert::Options::default()
             };
             match pf_convert::convert_with_gpu(
@@ -276,10 +311,18 @@ pub fn run(job: &Job, cancel: &AtomicBool, progress: &dyn Fn(f32)) -> Result<Rep
     run_with(cmd, job, cancel, progress, IDLE_TIMEOUT)
 }
 
-/// Sürücü yanıt vermezse ana süreci bekletmeden CPU yoluna dön.
-pub fn gpu_probe() -> Option<Gpu> {
-    let mut cmd = Command::new(std::env::current_exe().ok()?);
+/// Kartı işçide sınar. Sürücü yanıt vermezse ana süreci bekletmeden "kart yok" sayılır; donanım
+/// yuvası doluysa ya da kilit açılamıyorsa kart bilinmiyor demektir (`Err`), sonuç saklanmaz.
+pub fn gpu_probe() -> Result<Option<Gpu>, SlotError> {
+    let Ok(exe) = std::env::current_exe() else {
+        return Ok(None);
+    };
+    let mut cmd = Command::new(exe);
     cmd.arg(FLAG);
+    gpu_probe_with(cmd)
+}
+
+pub fn gpu_probe_with(cmd: Command) -> Result<Option<Gpu>, SlotError> {
     match run_with(
         cmd,
         &Job::GpuProbe,
@@ -287,8 +330,10 @@ pub fn gpu_probe() -> Option<Gpu> {
         &|_| {},
         Duration::from_secs(8),
     ) {
-        Ok(Reply::Gpu(gpu)) => gpu,
-        _ => None,
+        Ok(Reply::Gpu(gpu)) => Ok(gpu),
+        Err(code) if code == "gpuBusy" => Err(SlotError::Busy),
+        Err(code) if code == "gpuLock" => Err(SlotError::Unavailable),
+        _ => Ok(None),
     }
 }
 
@@ -302,10 +347,22 @@ pub fn convert(
     hw: HwVideo,
     gpu: Option<&Gpu>,
 ) -> Result<Outcome, String> {
-    convert_notifying(src, to, out_dir, cancel, progress, hw, gpu, false, || {})
+    convert_notifying(
+        src,
+        to,
+        out_dir,
+        cancel,
+        progress,
+        hw,
+        gpu,
+        false,
+        None,
+        WhenBusy::Wait,
+        |_| {},
+    )
 }
 
-/// GPU kilidi alınmadan işlemci sırasını boşaltmaz.
+/// Ekran kartı bildirimlerini de ileten dönüşüm (`gpu_queue.rs`).
 #[allow(clippy::too_many_arguments)]
 pub fn convert_notifying(
     src: &Path,
@@ -316,7 +373,9 @@ pub fn convert_notifying(
     hw: HwVideo,
     gpu: Option<&Gpu>,
     keep_metadata: bool,
-    gpu_started: impl FnMut(),
+    openh264: Option<&Path>,
+    when_busy: WhenBusy,
+    gpu_event: impl FnMut(GpuEvent),
 ) -> Result<Outcome, String> {
     let job = Job::Convert {
         hw_video: Some(hw),
@@ -325,10 +384,12 @@ pub fn convert_notifying(
         to,
         out_dir: out_dir.map(Path::to_path_buf),
         keep_metadata,
+        openh264: openh264.map(Path::to_path_buf),
+        when_busy: Some(when_busy),
     };
     let mut cmd = Command::new(std::env::current_exe().map_err(|_| "internal")?);
     cmd.arg(FLAG);
-    match run_with_gpu(cmd, &job, cancel, progress, IDLE_TIMEOUT, gpu_started)? {
+    match run_with_gpu(cmd, &job, cancel, progress, IDLE_TIMEOUT, gpu_event)? {
         Reply::Converted(o) => Ok(o),
         _ => Err("internal".into()),
     }
@@ -378,7 +439,7 @@ pub fn run_with(
     progress: &dyn Fn(f32),
     idle_timeout: Duration,
 ) -> Result<Reply, String> {
-    run_with_gpu(cmd, job, cancel, progress, idle_timeout, || {})
+    run_with_gpu(cmd, job, cancel, progress, idle_timeout, |_| {})
 }
 
 pub fn run_with_gpu(
@@ -387,7 +448,7 @@ pub fn run_with_gpu(
     cancel: &AtomicBool,
     progress: &dyn Fn(f32),
     idle_timeout: Duration,
-    mut gpu_started: impl FnMut(),
+    mut gpu_event: impl FnMut(GpuEvent),
 ) -> Result<Reply, String> {
     // İşçinin defteri nerede: komut başka bir veri dizini verdiyse (testler) o, yoksa uygulamanınki.
     let data_dir = cmd
@@ -395,6 +456,8 @@ pub fn run_with_gpu(
         .find(|(k, _)| *k == "PF_DATA_DIR")
         .and_then(|(_, v)| v.map(PathBuf::from))
         .or_else(pf_store::data_dir);
+    #[cfg(windows)]
+    pf_convert::win::no_window(&mut cmd);
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -402,6 +465,11 @@ pub fn run_with_gpu(
         .spawn()
         .map_err(|_| "internal".to_string())?;
     let pid = child.id();
+    // İşçi işini standart girdiden okumadan hiçbir alt süreç başlatmaz: nesneye önce girer, sonra
+    // başlattığı pf-ffmpeg de kendiliğinden içinde olur. Tanıtıcı bu işlevle (ya da uygulamayla)
+    // kapanınca kalan süreçler biter.
+    #[cfg(windows)]
+    let tree = pf_convert::win::Job::adopt(&child).ok();
     let mut guard = KillOnDrop(Some(&mut child));
     let child = guard.0.as_mut().expect("süreç var");
 
@@ -425,20 +493,26 @@ pub fn run_with_gpu(
         }
     });
 
-    let mut created_dir: Option<PathBuf> = None;
     let mut last = Instant::now();
     let mut stop_reason: Option<&'static str> = None;
     let result = loop {
         match rx.recv_timeout(Duration::from_millis(100)) {
-            Ok(Msg::GpuStarted) => gpu_started(),
+            Ok(Msg::GpuStarted) => {
+                last = Instant::now();
+                gpu_event(GpuEvent::Started);
+            }
+            // Bekleyen işçi donmuş değildir: sessizlik süresi yeniden başlar. Beklemenin kendi
+            // sınırı işçidedir (`pf_convert::GpuSlot::wait`).
+            Ok(Msg::GpuWaiting) => {
+                last = Instant::now();
+                gpu_event(GpuEvent::Waiting);
+            }
             Ok(Msg::Progress(p)) => {
                 last = Instant::now();
                 progress(p);
             }
-            Ok(Msg::Dir(d)) => {
-                last = Instant::now();
-                created_dir = Some(d);
-            }
+            // Çok sayfalı çıktı klasörü açıldı: deftere girdiği için ayrıca izlenmez.
+            Ok(Msg::Dir(_)) => last = Instant::now(),
             Ok(Msg::Done { files, dir }) => {
                 break Some(Ok(Reply::Converted(Outcome { files, dir })))
             }
@@ -462,34 +536,35 @@ pub fn run_with_gpu(
     };
     let _ = child.wait();
     guard.0 = None;
+    // İşçi öldürüldüyse pf-ffmpeg geçici dosyayı hâlâ açık tutabilir; aşağıdaki temizlikten önce biter.
+    #[cfg(windows)]
+    if let Some(tree) = &tree {
+        tree.terminate();
+    }
 
     match result {
         Some(r) => r,
         None => {
-            // İşçi öldürüldü ya da çöktü: arkasında kalanı temizle.
-            if let Some(dir) = job.work_dir() {
-                remove_temp_files(dir, pid);
-            }
-            // Kayıt yeri dışında açılmış geçici dosyalar ve işçinin defteri de gitsin.
+            // İşçi öldürüldü ya da çöktü: kilidi düşen defterindeki kayıtlı geçici dosyalar, yarım
+            // sayfa klasörleri ve defterin kendisi temizlenir. Yalnızca ada bakılarak hiçbir şey
+            // silinmez: deftere girmemiş (aidiyeti belirsiz) dosya kalır. Defter açılamamışsa
+            // (veri dizini yok) arkada kalan geçici dosya da kalır.
             if let Some(d) = &data_dir {
-                let _ = sweep_stale_temps(d);
-            }
-            if let Some(d) = created_dir {
-                let _ = std::fs::remove_dir_all(d);
+                // Başka bir temizleyici (öteki uygulama örneği) o anda bu defteri işliyor olabilir: o
+                // zaman kilitli görünür ve atlanır. Defter gidene dek kısa aralıklarla yeniden denenir;
+                // böylece iptal ya da zaman aşımı bildirildiğinde işin artıkları temizlenmiş olur.
+                let deadline = Instant::now() + Duration::from_secs(5);
+                loop {
+                    let _ = sweep_stale_temps(d);
+                    if !pf_convert::journal::has_journal_of(&journal_dir(d), pid)
+                        || Instant::now() >= deadline
+                    {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
             }
             Err(stop_reason.unwrap_or("crashed").to_string())
-        }
-    }
-}
-
-/// `pf-convert`'in o süreçte açtığı geçici dosyalar: `.pathfinder-<pid>-<n>.tmp`.
-fn remove_temp_files(dir: &Path, pid: u32) {
-    let prefix = format!(".pathfinder-{pid}-");
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let name = e.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(&prefix) && name.ends_with(".tmp") {
-            let _ = std::fs::remove_file(e.path());
         }
     }
 }
@@ -517,7 +592,9 @@ mod tests {
             to: Format::Png,
             out_dir: None,
             hw_video: None,
+            when_busy: None,
             gpu: None,
+            openh264: None,
             keep_metadata: keep,
         };
         let off = serde_json::to_string(&job(false)).unwrap();
@@ -548,6 +625,87 @@ mod tests {
     }
 
     #[test]
+    fn openh264_path_is_sent_only_when_given() {
+        let job = |p: Option<&str>| Job::Convert {
+            src: "/a/b.webm".into(),
+            to: Format::Mp4,
+            out_dir: None,
+            hw_video: None,
+            when_busy: None,
+            gpu: None,
+            openh264: p.map(PathBuf::from),
+            keep_metadata: false,
+        };
+        let off = serde_json::to_string(&job(None)).unwrap();
+        assert!(!off.contains("openh264"), "{off}");
+        let on = serde_json::to_string(&job(Some("/c/libopenh264.so"))).unwrap();
+        assert!(on.contains(r#""openh264":"/c/libopenh264.so""#), "{on}");
+        let back: Job = serde_json::from_str(&on).unwrap();
+        assert!(
+            matches!(back, Job::Convert { openh264: Some(p), .. } if p == Path::new("/c/libopenh264.so"))
+        );
+        // Eski biçimdeki iş: bileşen yok.
+        let old: Job =
+            serde_json::from_str(r#"{"op":"convert","src":"/a/b.webm","to":"mp4"}"#).unwrap();
+        assert!(matches!(old, Job::Convert { openh264: None, .. }));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn serve_rejects_a_broken_openh264_before_converting() {
+        // H.264'e çıkabilen hedefte (MP4/MOV/MKV) bileşen yolu bozuksa (yanlış dosya, yok) iş
+        // `h264Broken` ile biter; dönüştürme hiç başlamaz, çıktı yazılmaz.
+        let d = tempfile::tempdir().unwrap();
+        let bogus = d.path().join("libopenh264.so");
+        std::fs::write(&bogus, b"\x7fELF bozuk").unwrap();
+        let video = d.path().join("klip.webm");
+        std::fs::write(&video, b"bozuk video").unwrap();
+        let job = |src: &Path, to, p: &Path| {
+            serde_json::to_string(&Job::Convert {
+                keep_metadata: false,
+                hw_video: None,
+                when_busy: None,
+                gpu: None,
+                openh264: Some(p.to_path_buf()),
+                src: src.to_path_buf(),
+                to,
+                out_dir: None,
+            })
+            .unwrap()
+        };
+        for p in [
+            bogus.clone(),
+            d.path().join("yok.so"),
+            d.path().to_path_buf(),
+        ] {
+            for to in [Format::Mp4, Format::Mov, Format::Mkv] {
+                let msgs = serve_lines(job(&video, to, &p));
+                assert!(
+                    matches!(msgs.as_slice(), [Msg::Failed(c)] if c == "h264Broken"),
+                    "{to:?}: {msgs:?}"
+                );
+            }
+        }
+        // H.264'e hiç çıkmayan hedefler bileşene bakmaz: bozuk bileşen resim işini bozmaz.
+        let svg = d.path().join("a.svg");
+        std::fs::write(
+            &svg,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>"#,
+        )
+        .unwrap();
+        match serve_lines(job(&svg, Format::Png, &bogus)).last() {
+            Some(Msg::Done { files, .. }) => assert_eq!(files[0], d.path().join("a.png")),
+            other => panic!("{other:?}"),
+        }
+        let mut left: Vec<_> = std::fs::read_dir(d.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["a.png", "a.svg", "klip.webm", "libopenh264.so"]);
+    }
+
+    #[test]
     fn serve_reports_progress_and_result() {
         let d = tempfile::tempdir().unwrap();
         let src = d.path().join("a.svg");
@@ -559,7 +717,9 @@ mod tests {
         let job = serde_json::to_string(&Job::Convert {
             keep_metadata: false,
             hw_video: None,
+            when_busy: None,
             gpu: None,
+            openh264: None,
             src,
             to: Format::Png,
             out_dir: None,
@@ -626,7 +786,9 @@ mod tests {
         let job = serde_json::to_string(&Job::Convert {
             keep_metadata: false,
             hw_video: None,
+            when_busy: None,
             gpu: None,
+            openh264: None,
             src: "/yok/boyle/bir/dosya.png".into(),
             to: Format::Jpeg,
             out_dir: None,
@@ -655,7 +817,9 @@ mod tests {
         let job = Job::Convert {
             keep_metadata: false,
             hw_video: None,
+            when_busy: None,
             gpu: None,
+            openh264: None,
             src: "/a/b.png".into(),
             to: Format::Jpeg,
             out_dir: Some("/c".into()),
@@ -689,7 +853,9 @@ mod tests {
         let job = serde_json::to_string(&Job::Convert {
             keep_metadata: false,
             hw_video: None,
+            when_busy: None,
             gpu: None,
+            openh264: None,
             src,
             to: Format::Png,
             out_dir: Some(out.clone()),
@@ -703,43 +869,8 @@ mod tests {
     }
 
     #[test]
-    fn work_dir_follows_out_dir() {
-        let job = |out: Option<&str>| Job::Convert {
-            keep_metadata: false,
-            hw_video: None,
-            gpu: None,
-            src: "/kaynak/a.png".into(),
-            to: Format::Jpeg,
-            out_dir: out.map(PathBuf::from),
-        };
-        assert_eq!(job(None).work_dir(), Some(Path::new("/kaynak")));
-        assert_eq!(job(Some("/c")).work_dir(), Some(Path::new("/c")));
-        assert_eq!(Job::Bench.work_dir(), None);
-    }
-
-    #[test]
     fn serve_rejects_garbage_input() {
         assert_eq!(serve(std::io::Cursor::new("bozuk"), Vec::new()), 2);
         assert_eq!(serve(std::io::Cursor::new(""), Vec::new()), 2);
-    }
-
-    #[test]
-    fn temp_cleanup_only_touches_that_process() {
-        let d = tempfile::tempdir().unwrap();
-        for n in [
-            ".pathfinder-41-0.tmp",
-            ".pathfinder-41-7.tmp",
-            ".pathfinder-410-0.tmp",
-            "foto.jpg",
-        ] {
-            std::fs::write(d.path().join(n), b"x").unwrap();
-        }
-        remove_temp_files(d.path(), 41);
-        let mut left: Vec<String> = std::fs::read_dir(d.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        left.sort();
-        assert_eq!(left, [".pathfinder-410-0.tmp", "foto.jpg"]);
     }
 }

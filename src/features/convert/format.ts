@@ -1,3 +1,5 @@
+import { pathParts } from '../../lib/platform';
+
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
 /** Okunur dosya boyutu: 1 KB = 1000 B (dosya yöneticilerinin çoğu gibi). */
@@ -13,7 +15,7 @@ export function formatSize(bytes: number, lang: string): string {
 }
 
 export function baseName(path: string): string {
-  return path.split('/').filter(Boolean).pop() ?? path;
+  return pathParts(path).pop() ?? path;
 }
 
 /** Küçültme sınırı: 1 MB = 1 000 000 B, `formatSize` ile aynı. */

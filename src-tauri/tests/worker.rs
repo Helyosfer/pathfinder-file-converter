@@ -7,8 +7,45 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use pathfinder_lib::worker::GpuEvent;
 use pathfinder_lib::worker::{run_with, Job, Outcome, Reply, FLAG};
 use pf_core::Format;
+
+/// Atlanan sınamayı standart hataya yazar ve `PF_SKIP_LEDGER` dizini verilmişse deftere kaydeder
+/// (`scripts/test-skips.py` test adı sayarak özetler). Doğrudan yazılır (`eprintln!` değil): libtest başarılı
+/// sınamaların `eprintln!` çıktısını yutar, atlama sessiz kalırdı. `tam`: testin gövdesi hiç çalışmadı;
+/// `kismi`: test çalıştı ama adı geçen alt beklenti çalışmadı. Değişken verilmezse `PF_TEST_OPENH264`.
+#[cfg(target_os = "linux")]
+macro_rules! atlandi {
+    (tam, $($t:tt)*) => { atlandi!(@ "PF_TEST_OPENH264", "tam", $($t)*) };
+    (kismi, $($t:tt)*) => { atlandi!(@ "PF_TEST_OPENH264", "kismi", $($t)*) };
+    (@ $var:expr, $kind:expr, $($t:tt)*) => {{
+        use std::io::Write as _;
+        let what = format!($($t)*);
+        let test = std::thread::current()
+            .name()
+            .unwrap_or("?")
+            .rsplit("::")
+            .next()
+            .unwrap_or("?")
+            .to_string();
+        let kind = if $kind == "tam" { "tam" } else { "kısmi" };
+        let _ = writeln!(
+            std::io::stderr(),
+            "ATLANDI ({} yok, {kind}): {test}: {what}",
+            $var
+        );
+        if let Some(dir) = std::env::var_os("PF_SKIP_LEDGER").filter(|d| !d.is_empty()) {
+            let file = std::path::Path::new(&dir).join(format!("{}.tsv", std::process::id()));
+            // Tek yazma çağrısı (O_APPEND): aynı süreçteki paralel testlerin satırları karışmaz.
+            let line = format!("{}\t{}\t{test}\t{what}\n", $var, $kind);
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+                let _ = f.write_all(line.as_bytes());
+            }
+        }
+    }};
+}
 
 /// Testlerin ortak veri dizini: işçinin geçici dosya defteri gerçek
 /// `~/.local/share/pathfinder`'a asla yazılmasın.
@@ -33,6 +70,8 @@ fn conv(src: &Path, to: Format) -> Job {
         keep_metadata: false,
         hw_video: None,
         gpu: None,
+        when_busy: None,
+        openh264: None,
         src: src.to_path_buf(),
         to,
         out_dir: None,
@@ -192,6 +231,42 @@ fn half_written_page_folder_is_removed_after_a_hang() {
     assert_eq!(names(d.path()), ["rapor.pdf"]);
 }
 
+/// Yarım kalan sayfa klasörüne kullanıcı bir dosya koyduysa işçi öldürüldükten sonra yalnızca
+/// bizim sayfalarımız silinir; klasör ve kullanıcının dosyası kalır (özyinelemeli silme yok).
+#[test]
+fn half_written_page_folder_keeps_a_users_file() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("rapor.pdf");
+    fs::write(&src, multi_page_pdf(4)).unwrap();
+    let placed = std::sync::Mutex::new(None);
+    let r = run_with(
+        cmd(Some("hang_midway")),
+        &conv(&src, Format::Png),
+        &AtomicBool::new(false),
+        &|_| {
+            let mut p = placed.lock().unwrap();
+            if p.is_none() {
+                let dir = fs::read_dir(d.path())
+                    .unwrap()
+                    .map(|e| e.unwrap().path())
+                    .find(|p| p.is_dir());
+                if let Some(dir) = dir {
+                    fs::write(dir.join("notlarim.txt"), b"benim").unwrap();
+                    *p = Some(dir);
+                }
+            }
+        },
+        Duration::from_millis(800),
+    );
+    assert_eq!(r, Err("timeout".to_string()));
+    let dir = placed
+        .into_inner()
+        .unwrap()
+        .expect("sayfa klasörü görülmedi");
+    assert_eq!(names(&dir), ["notlarim.txt"]);
+    assert_eq!(fs::read(dir.join("notlarim.txt")).unwrap(), b"benim");
+}
+
 /// Kaynak ve kayıt yeri için iki ayrı klasör.
 fn src_and_out() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
     let d = tempfile::tempdir().unwrap();
@@ -210,6 +285,8 @@ fn output_goes_to_out_dir_and_never_overwrites() {
         keep_metadata: false,
         hw_video: None,
         gpu: None,
+        when_busy: None,
+        openh264: None,
         src: src.clone(),
         to: Format::Png,
         out_dir: Some(out.clone()),
@@ -239,6 +316,8 @@ fn hang_in_out_dir_cleans_out_dir() {
         keep_metadata: false,
         hw_video: None,
         gpu: None,
+        when_busy: None,
+        openh264: None,
         src,
         to: Format::Png,
         out_dir: Some(out.clone()),
@@ -291,6 +370,24 @@ fn video(dir: &Path) -> std::path::PathBuf {
 }
 
 /// Komut satırında `needle` geçen süreçler (ffmpeg arkada kaldı mı).
+#[cfg(windows)]
+fn processes_with(needle: &str) -> Vec<String> {
+    const SCRIPT: &str = "Get-CimInstance Win32_Process -Filter \"Name='pf-ffmpeg.exe'\" | \
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:PF_NEEDLE) } | \
+        ForEach-Object { $_.CommandLine }";
+    let o = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("PF_NEEDLE", needle)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[cfg(not(windows))]
 fn processes_with(needle: &str) -> Vec<String> {
     let mut v = Vec::new();
     for e in fs::read_dir("/proc").unwrap().flatten() {
@@ -304,9 +401,24 @@ fn processes_with(needle: &str) -> Vec<String> {
     v
 }
 
+/// Windows'ta açık dosya silinemez: çöken işçinin ffmpeg'i de bitip geçici dosyayı bırakana kadar
+/// beklenir (uygulamada temizlik zaten yeniden denenir). Bitmiyorsa ölüm bağı çalışmıyordur.
+fn wait_closed(_dir: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let closed = || {
+            temp_names(_dir).iter().all(|n| {
+                let mut o = fs::File::options();
+                o.read(true).share_mode(0).open(_dir.join(n)).is_ok()
+            })
+        };
+        assert!(wait_for(closed, Duration::from_secs(5)), "ffmpeg yaşıyor");
+    }
+}
+
 /// İptal edilen video dönüşümü: işçi öldürülür, ffmpeg onunla ölür, kayıt yerinde yarım
 /// dosya kalmaz, kaynak değişmez.
-#[cfg(target_os = "linux")]
 #[test]
 fn cancelled_video_kills_ffmpeg_and_leaves_nothing() {
     let (d, src_dir, out) = src_and_out();
@@ -316,6 +428,8 @@ fn cancelled_video_kills_ffmpeg_and_leaves_nothing() {
         keep_metadata: false,
         hw_video: None,
         gpu: None,
+        when_busy: None,
+        openh264: None,
         src: src.clone(),
         to: Format::Webm,
         out_dir: Some(out.clone()),
@@ -352,6 +466,8 @@ fn cancelled_video_kills_ffmpeg_and_leaves_nothing() {
         keep_metadata: false,
         hw_video: None,
         gpu: None,
+        when_busy: None,
+        openh264: None,
         src: src.clone(),
         to: Format::Mkv,
         out_dir: Some(out.clone()),
@@ -508,6 +624,116 @@ fn gpu_fields_are_optional_and_round_trip() {
     assert_eq!(serde_json::to_value(job).unwrap(), modern);
 }
 
+/// Testin Cisco OpenH264 ikilisi (`PF_TEST_OPENH264`); yoksa atlandığı yazılır.
+#[cfg(target_os = "linux")]
+fn openh264(test: &str) -> Option<std::path::PathBuf> {
+    let p = std::env::var_os("PF_TEST_OPENH264").filter(|p| !p.is_empty());
+    if p.is_none() {
+        atlandi!(kismi, "{test}");
+    }
+    p.map(std::path::PathBuf::from)
+}
+
+/// Aynı program, argüman ve ortamla yeni bir komut.
+#[cfg(target_os = "linux")]
+fn clone_cmd(c: &Command) -> Command {
+    let mut n = Command::new(c.get_program());
+    n.args(c.get_args());
+    for (k, v) in c.get_envs() {
+        match v {
+            Some(v) => n.env(k, v),
+            None => n.env_remove(k),
+        };
+    }
+    n
+}
+
+/// İşçide H.264 bileşeni: bileşensiz H.264 rotası `needsH264`, bozuk bileşen `h264Broken` verir
+/// ve ikisi de arkada dosya bırakmaz; bileşenle (varsa) MP4 H.264 olarak yazılır. H.264
+/// gerekmeyen video işi bileşensiz çalışır.
+#[cfg(target_os = "linux")]
+#[test]
+fn h264_component_in_the_worker() {
+    let (dir, input, output) = src_and_out();
+    let src = input.join("klip.webm");
+    assert!(Command::new(ffmpeg())
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=160x120:r=25:d=1",
+            "-c:v",
+            "libvpx-vp9",
+            "-deadline",
+            "realtime",
+        ])
+        .arg(&src)
+        .status()
+        .unwrap()
+        .success());
+    let original = fs::read(&src).unwrap();
+    let job = |to: Format, openh264: Option<std::path::PathBuf>| Job::Convert {
+        keep_metadata: false,
+        hw_video: None,
+        gpu: None,
+        when_busy: None,
+        openh264,
+        src: src.clone(),
+        to,
+        out_dir: Some(output.clone()),
+    };
+    let go = |j: &Job| {
+        run_with(
+            cmd(None),
+            j,
+            &AtomicBool::new(false),
+            &|_| {},
+            Duration::from_secs(60),
+        )
+    };
+    assert_eq!(go(&job(Format::Mp4, None)), Err("needsH264".to_string()));
+    assert_eq!(go(&job(Format::Mov, None)), Err("needsH264".to_string()));
+    assert_eq!(names(&output), Vec::<String>::new());
+    // Bozuk bileşen: yanlış içerik, var olmayan dosya, bağ.
+    let bogus = dir.path().join("libopenh264-2.7.0-linux64.8.so");
+    fs::copy("/bin/true", &bogus).unwrap();
+    let link = dir.path().join("bag.so");
+    std::os::unix::fs::symlink(&bogus, &link).unwrap();
+    for p in [bogus, dir.path().join("yok.so"), link] {
+        assert_eq!(
+            go(&job(Format::Mp4, Some(p))),
+            Err("h264Broken".to_string())
+        );
+    }
+    assert_eq!(names(&output), Vec::<String>::new());
+    // H.264 gerekmeyen hedef bileşensiz çalışır.
+    match go(&job(Format::Mkv, None)).unwrap() {
+        Reply::Converted(o) => assert_eq!(o.files, [output.join("klip.mkv")]),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(fs::read(&src).unwrap(), original);
+    let Some(p) = openh264("işçide bileşenle H.264 kodlaması") else {
+        return;
+    };
+    match go(&job(Format::Mp4, Some(p))).unwrap() {
+        Reply::Converted(o) => {
+            assert_eq!(o.files, [output.join("klip.mp4")]);
+            let probe = Command::new(ffmpeg())
+                .args(["-hide_banner", "-i"])
+                .arg(&o.files[0])
+                .output()
+                .unwrap();
+            let dump = String::from_utf8_lossy(&probe.stderr);
+            assert!(dump.contains("Video: h264 (High)"), "{dump}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(names(&output), ["klip.mkv", "klip.mp4"]);
+    assert_eq!(fs::read(&src).unwrap(), original);
+}
+
 /// NVENC ilk kareleri yazdıktan sonra hata verirse ilerleme sıfırlanır.
 /// Gerçek CPU kodlayıcısı yeni bir geçici dosyada işi tamamlamalı.
 #[cfg(target_os = "linux")]
@@ -556,11 +782,30 @@ exec "$PF_REAL" "$@"
         .env("PF_FFMPEG", shim)
         .env("PF_REAL", ffmpeg())
         .env("XDG_RUNTIME_DIR", dir.path());
-    let job: Job = serde_json::from_value(serde_json::json!({
+    let mut json = serde_json::json!({
         "op":"convert","src":src,"to":"mp4","out_dir":output,
         "hw_video":"on","gpu":{"api":"nvenc","name":"NVIDIA","device":null}
-    }))
-    .unwrap();
+    });
+    // Bileşensiz: GPU yarıda kalınca CPU'ya dönülemez; `needsH264`, yarım dosya kalmaz.
+    let job: Job = serde_json::from_value(json.clone()).unwrap();
+    let mut started = 0;
+    let r = pathfinder_lib::worker::run_with_gpu(
+        clone_cmd(&command),
+        &job,
+        &AtomicBool::new(false),
+        &|_| {},
+        Duration::from_secs(15),
+        |e| started += usize::from(e == GpuEvent::Started),
+    );
+    assert_eq!(r, Err("needsH264".to_string()));
+    assert_eq!(started, 1);
+    assert_eq!(names(&output), Vec::<String>::new());
+    let Some(openh264) = openh264("GPU yarıda kalınca CPU'da (bileşenle) yeniden başlama")
+    else {
+        return;
+    };
+    json["openh264"] = serde_json::json!(openh264);
+    let job: Job = serde_json::from_value(json).unwrap();
     let progress = std::cell::RefCell::new(Vec::new());
     let mut started = 0;
     let reply = pathfinder_lib::worker::run_with_gpu(
@@ -569,7 +814,7 @@ exec "$PF_REAL" "$@"
         &AtomicBool::new(false),
         &|p| progress.borrow_mut().push(p),
         Duration::from_secs(15),
-        || started += 1,
+        |e| started += usize::from(e == GpuEvent::Started),
     )
     .unwrap();
     assert!(matches!(reply, Reply::Converted(_)));
@@ -636,6 +881,8 @@ fn webm_job(src: &Path, out: &Path) -> Job {
         keep_metadata: false,
         hw_video: None,
         gpu: None,
+        when_busy: None,
+        openh264: None,
         src: src.to_path_buf(),
         to: Format::Webm,
         out_dir: Some(out.to_path_buf()),
@@ -643,7 +890,6 @@ fn webm_job(src: &Path, out: &Path) -> Job {
 }
 
 /// Başarılı iş ve normal iptal: defter kalmaz, kayıt yerinde geçici dosya kalmaz.
-#[cfg(target_os = "linux")]
 #[test]
 fn journal_is_removed_after_success_and_after_cancel() {
     let data = tempfile::tempdir().unwrap();
@@ -655,6 +901,8 @@ fn journal_is_removed_after_success_and_after_cancel() {
         keep_metadata: false,
         hw_video: None,
         gpu: None,
+        when_busy: None,
+        openh264: None,
         src,
         to: Format::Png,
         out_dir: Some(out.clone()),
@@ -692,7 +940,6 @@ fn journal_is_removed_after_success_and_after_cancel() {
 /// Uygulama çöktü (işçi ana süreç olmadan öldü) ya da elektrik kesildi: geçici dosya ve defter
 /// kalır; bir sonraki açılıştaki temizlik yalnızca o dosyayı siler, kullanıcının dosyalarına
 /// (adı benzeyenler dahil) dokunmaz. Temizlik ikinci kez çalışınca bir şey yapmaz.
-#[cfg(target_os = "linux")]
 #[test]
 fn crash_leftovers_are_removed_on_next_start_and_nothing_else() {
     let data = tempfile::tempdir().unwrap();
@@ -714,6 +961,7 @@ fn crash_leftovers_are_removed_on_next_start_and_nothing_else() {
     // Çökme: SIGKILL (arkasını kimse temizlemez).
     w.kill().unwrap();
     w.wait().unwrap();
+    wait_closed(&out);
     let left: Vec<String> = temp_names(&out)
         .into_iter()
         .filter(|n| n.starts_with(&format!(".pathfinder-{wpid}-")))
@@ -743,7 +991,6 @@ fn crash_leftovers_are_removed_on_next_start_and_nothing_else() {
 
 /// Aynı anda çalışan ikinci bir uygulama örneği açılışta temizlik yapar: süren dönüşümün geçici
 /// dosyasına dokunmaz, dönüşüm sonuna dek başarılı biter.
-#[cfg(target_os = "linux")]
 #[test]
 fn a_second_instance_never_touches_a_running_conversion() {
     let data = tempfile::tempdir().unwrap();
@@ -774,4 +1021,144 @@ fn a_second_instance_never_touches_a_running_conversion() {
     }
     assert_eq!(names(&out), ["klip.webm"]);
     assert_eq!(journals(data.path()), Vec::<String>::new());
+}
+
+/// İşçi öldürülünce yalnızca defterde kayıtlı geçici dosyaları silinir: aynı `.pathfinder-<pid>-`
+/// önekini taşıyan ama deftere girmemiş bir dosya (aidiyeti belirsiz) kalır.
+#[test]
+fn killed_worker_cleanup_removes_only_recorded_files() {
+    let data = tempfile::tempdir().unwrap();
+    let (_d, src_dir, out) = src_and_out();
+    let src = video(&src_dir);
+    let job = webm_job(&src, &out);
+    let mut c = cmd(Some("hang_midway"));
+    c.env("PF_DATA_DIR", data.path());
+    let decoy = std::sync::Mutex::new(None);
+    let r = run_with(
+        c,
+        &job,
+        &AtomicBool::new(false),
+        &|_| {
+            let mut d = decoy.lock().unwrap();
+            if d.is_none() {
+                if let Some(t) = temp_names(&out).first() {
+                    // `.pathfinder-<pid>-<n>.tmp` → aynı pid'le kayıtsız bir dosya.
+                    let pid = t.split('-').nth(1).unwrap().to_string();
+                    let p = out.join(format!(".pathfinder-{pid}-999.tmp"));
+                    fs::write(&p, b"kullanicinin").unwrap();
+                    *d = Some(p);
+                }
+            }
+        },
+        // Yanında çekirdekleri dolduran testler varken ffmpeg'in ilk iletisi 1,5 sn'yi aşabiliyor.
+        Duration::from_secs(4),
+    );
+    assert_eq!(r, Err("timeout".to_string()));
+    let decoy = decoy.into_inner().unwrap().expect("geçici dosya görülmedi");
+    assert_eq!(
+        temp_names(&out),
+        [decoy.file_name().unwrap().to_string_lossy().into_owned()],
+        "kayıtlı geçici dosya silinmeli, kayıtsız olan kalmalı"
+    );
+    assert_eq!(fs::read(&decoy).unwrap(), b"kullanicinin");
+    assert_eq!(names(&src_dir), ["klip.mov"]);
+    assert_eq!(journals(data.path()), Vec::<String>::new());
+}
+
+/// İki ayrı gerçek işçi süreci aynı veri dizininde: biri dönüştürürken öteki çöker. Üçüncü bir
+/// süreçten (bu test) yapılan temizlik çökenin geçici dosyalarını siler, canlı olanınkine dokunmaz;
+/// canlı iş sonra başarıyla biter.
+#[test]
+fn cleanup_between_two_real_processes_spares_the_live_one() {
+    let data = tempfile::tempdir().unwrap();
+    let (_d, src_dir, out_live) = src_and_out();
+    let out_dead = src_dir.parent().unwrap().join("cikti2");
+    fs::create_dir(&out_dead).unwrap();
+    let src = video(&src_dir);
+    // Çökecek işçi: ana süreçsiz, geçici dosyası oluşunca öldürülür.
+    let dead = std::sync::Mutex::new(bare_worker(data.path(), &webm_job(&src, &out_dead)));
+    assert!(wait_for(
+        || !temp_names(&out_dead).is_empty(),
+        Duration::from_secs(60)
+    ));
+    let mut dead_guard = KillAtEnd(Some(&dead));
+    // Canlı işçi: ana süreçle (run_with) çalışıyor; geçici dosyası varken öteki öldürülür ve
+    // temizlik yapılır.
+    let mut c = cmd(None);
+    c.env("PF_DATA_DIR", data.path());
+    let swept = std::sync::Mutex::new(None);
+    let r = run_with(
+        c,
+        &webm_job(&src, &out_live),
+        &AtomicBool::new(false),
+        &|_| {
+            let mut s = swept.lock().unwrap();
+            if s.is_none() && !temp_names(&out_live).is_empty() {
+                let mut dead = dead.lock().unwrap();
+                dead.kill().unwrap();
+                dead.wait().unwrap();
+                wait_closed(&out_dead);
+                let live_temps = temp_names(&out_live);
+                let sweep = pathfinder_lib::worker::sweep_stale_temps(data.path());
+                *s = Some((sweep, live_temps.clone(), temp_names(&out_live)));
+            }
+        },
+        Duration::from_secs(120),
+    );
+    assert!(matches!(r, Ok(Reply::Converted(_))), "{r:?}");
+    dead_guard.0 = None;
+    let (sweep, before, after) = swept.into_inner().unwrap().expect("temizlik yapılmadı");
+    assert!(sweep.live >= 1, "{sweep:?}");
+    assert!(!sweep.removed.is_empty(), "{sweep:?}");
+    assert!(
+        sweep.removed.iter().all(|p| p.starts_with(&out_dead)),
+        "{sweep:?}"
+    );
+    assert_eq!(before, after, "canlı işin geçici dosyası silindi");
+    assert_eq!(temp_names(&out_dead), Vec::<String>::new());
+    assert_eq!(names(&out_live), ["klip.webm"]);
+    assert_eq!(names(&src_dir), ["klip.mov"]);
+    assert_eq!(journals(data.path()), Vec::<String>::new());
+}
+
+/// Test erken biterse (panik) başlatılan işçi arkada kalmasın.
+struct KillAtEnd<'a>(Option<&'a std::sync::Mutex<std::process::Child>>);
+
+impl Drop for KillAtEnd<'_> {
+    fn drop(&mut self) {
+        if let Some(c) = self.0 {
+            let mut c = c.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+/// Büyük resmin kodlanması tek bir uzun çağrıdır (108 MP PNG, rc4: AVIF 205 sn, GIF 49 sn sessiz).
+/// Sessizlik sınırını aşması donma sayılmamalı.
+#[test]
+fn long_image_encoding_is_not_a_hang() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("buyuk.png");
+    // Gürültülü küçük karo yinelenir: içerik kodlayıcı için en ağır türden, üretimi hızlı.
+    let mut seed = 1u32;
+    let tile = image::RgbImage::from_fn(200, 200, |_, _| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let [a, b, c, _] = seed.to_be_bytes();
+        image::Rgb([a, b, c])
+    });
+    let mut img = image::RgbImage::new(2400, 1200);
+    image::imageops::tile(&mut img, &tile);
+    img.save(&src).unwrap();
+    for (to, limit) in [(Format::Avif, 2000), (Format::Gif, 1000)] {
+        let out = run_with(
+            cmd(None),
+            &conv(&src, to),
+            &AtomicBool::new(false),
+            &|_| {},
+            Duration::from_millis(limit),
+        );
+        assert!(matches!(out, Ok(Reply::Converted(_))), "{to:?}: {out:?}");
+    }
+    assert_eq!(names(d.path()), ["buyuk.avif", "buyuk.gif", "buyuk.png"]);
 }

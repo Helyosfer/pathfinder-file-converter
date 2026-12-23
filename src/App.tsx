@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from './lib/ipc';
+import { NeedsH264Dialog } from './features/components/NeedsH264Dialog';
+import { useOpenh264 } from './features/components/openh264';
+import { useNeedsH264 } from './features/components/useNeedsH264';
 import { Section } from './features/convert/Section';
 import { category, inTab, isFinished, profilePlan, sections, tabCounts, type Tab } from './features/convert/store';
 import { Tabs } from './features/convert/Tabs';
@@ -30,6 +33,9 @@ export default function App() {
     setTab((current) => current !== 'all' && infos.some((info) => category(info) !== current) ? 'all' : current);
   }, [inspectAndAdd]);
   const [panel, setPanel] = useState<null | 'settings' | 'profiles'>(null);
+  // İsteğe bağlı H.264 bileşeni: durum yalnızca Ayarlar açılınca ya da `needsH264` gelince sorulur.
+  const h264 = useOpenh264();
+  const needs = useNeedsH264(conv.items, conv.retry);
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -58,9 +64,15 @@ export default function App() {
   const hasFinished = inTab(conv.items, tab).some(isFinished);
   const empty = conv.items.length === 0;
   const closePanel = useCallback(() => setPanel(null), []);
+  const saveAlert = prefs.saveError && (
+    <p role="alert" className="shrink-0 px-4 py-2 text-xs text-danger">
+      {t('settings.saveFailed')} {prefs.saveError !== 'write' && `${t(`errors.${prefs.saveError}`)} `}
+      {t('settings.previousKept')}
+    </p>
+  );
 
   return (
-    <div className="relative flex h-full flex-col">
+    <div className="relative flex h-full flex-col" inert={!prefs.loaded}>
       <header className="flex h-13 shrink-0 items-center gap-2 border-b border-line px-4">
         <Logo size={24} />
         <h1 className="mr-2 text-[14.5px] font-semibold tracking-wide">Pathfinder</h1>
@@ -83,6 +95,7 @@ export default function App() {
           </Button>
         </div>
       </header>
+      {!panel && !prefs.firstRun && saveAlert}
 
       {(showTabs || hasFinished) && (
         <nav className="shrink-0 border-b border-line">
@@ -153,10 +166,21 @@ export default function App() {
       )}
 
       {panel && (
-        <SettingsPanel settings={settings} save={save} onClose={closePanel} focusProfiles={panel === 'profiles'} />
+        <SettingsPanel
+          settings={settings}
+          save={save}
+          saveAlert={saveAlert}
+          h264={h264}
+          onClose={closePanel}
+          focusProfiles={panel === 'profiles'}
+        />
       )}
 
-      {prefs.loaded && prefs.firstRun && <FirstRun settings={settings} onDone={(s) => void prefs.finishFirstRun(s)} />}
+      {needs.open && <NeedsH264Dialog h264={h264} onDismiss={needs.dismiss} onResolved={needs.resolve} />}
+
+      {prefs.loaded && prefs.firstRun && (
+        <FirstRun settings={settings} onDone={(s) => void prefs.finishFirstRun(s)} />
+      )}
     </div>
   );
 }

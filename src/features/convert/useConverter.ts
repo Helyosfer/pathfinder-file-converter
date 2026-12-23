@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
-import { api, type Format, type Kind, type Profile, type Suggestion } from '../../lib/ipc';
+import { api, type Format, type JobEvent, type Kind, type Profile, type Suggestion } from '../../lib/ipc';
 import {
   canCompress,
   inTab,
@@ -48,10 +48,11 @@ export function useConverter(outDir: string | null, limit = 1) {
     const id = newId();
     dispatch({ type: 'start', path, id, task, at: Date.now() });
     const onProgress = (progress: number) => dispatch({ type: 'progress', id, progress, at: Date.now() });
+    const onEvent = (e: JobEvent) => (e === 'gpuWaiting' ? dispatch({ type: 'gpuWaiting', id }) : onProgress(e));
     const out = outRef.current;
     const job: Promise<Outcome> =
       task.op === 'convert'
-        ? api.convert(id, path, task.target.format, out, onProgress)
+        ? api.convert(id, path, task.target.format, out, onEvent)
         : api
             .compress(id, path, task.maxBytes, task.to, out, onProgress)
             .then((r) => ({ files: [r.file], dir: null, compress: r }));

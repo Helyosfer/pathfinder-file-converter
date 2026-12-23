@@ -1,9 +1,12 @@
 //! PDF belgesini okuma, denetleme, kayıpsız yeniden paketleme ve yazma (`lopdf`).
 //!
 //! Belge nesne nesne okunur ve aynı nesnelerle yeniden yazılır: sayfa ağacı, içerik akışları
-//! (metin katmanı), yazı tipleri, yer imleri, bağlantılar, form alanları, bilgi sözlüğü ve XMP
-//! meta verisi aynen kalır. Değişen yalnızca akışların sıkıştırılması (kayıpsız) ve küçültme
-//! adımında seçilen resim nesneleridir.
+//! (metin katmanı), yazı tipleri, yer imleri, bağlantılar ve form alanları aynen kalır. Değişen
+//! yalnızca akışların sıkıştırılması (kayıpsız) ve küçültme adımında seçilen resim nesneleridir.
+//!
+//! Metadata koruma kapalıyken (varsayılan) [`strip_metadata`] belgenin kişisel izlerini atar: bilgi
+//! sözlüğü (yazar, üretici, tarihler), XMP, uygulama verisi (`PieceInfo`, `LastModified`) ve gömülü
+//! JPEG'lerin EXIF/XMP/yorum bölümleri. Koruma açıkken hepsi aynen kalır.
 
 use lopdf::{Document, LoadOptions, Object, ObjectId, SaveOptions, Stream};
 use rayon::prelude::*;
@@ -99,6 +102,81 @@ fn signed(doc: &Document) -> bool {
         d.get(b"FT").and_then(Object::as_name).ok() == Some(b"Sig")
             && d.get(b"V").is_ok_and(|v| !v.is_null())
     })
+}
+
+/// Belgenin kişisel ya da tanımlayıcı meta verisini atar: trailer'daki bilgi sözlüğü (`/Info`:
+/// başlık, yazar, konu, anahtar sözcükler, oluşturan ve üreten yazılım, tarihler, özel anahtarlar),
+/// bütün sözlüklerdeki XMP (`/Metadata`) ve uygulamaya özel veri (`/PieceInfo`, `/LastModified`).
+/// DCT (JPEG) süzgeçli akışlarda, JPEG resim dışı bilgi taşıyorsa (EXIF, XMP, ICC, yorum, üretici
+/// bölümleri; [`jpeg_has_metadata`]) resim dışı bölümleri atılır; sıkıştırılmış resim verisi bayt bayt aynı kalır (`raster::picture_only`,
+/// Adobe renk dönüşümü işareti korunur). PDF'te resmin renk uzayı sözlükteki `/ColorSpace`'tir.
+/// Başvurusu kalmayan nesneler (XMP akışları) silinir. Sayfa, metin, yazı tipi, yer imi, bağlantı,
+/// form ve renk tanımlarına (`/OutputIntents`) dokunulmaz.
+pub(super) fn strip_metadata(doc: &mut Document) {
+    doc.trailer.remove(b"Info");
+    for o in doc.objects.values_mut() {
+        let dict = match o {
+            Object::Dictionary(d) => d,
+            Object::Stream(s) => {
+                if dct_only(&s.dict) && jpeg_has_metadata(&s.content) {
+                    if let Some(clean) = crate::raster::picture_only(&s.content) {
+                        if clean.len() < s.content.len() {
+                            s.set_content(clean);
+                        }
+                    }
+                }
+                &mut s.dict
+            }
+            _ => continue,
+        };
+        dict.remove(b"Metadata");
+        dict.remove(b"PieceInfo");
+        dict.remove(b"LastModified");
+    }
+    doc.prune_objects();
+}
+
+/// JPEG'in tarama başlığından önce resim dışı bilgi taşıyan bir bölümü var mı: APP1–APP13 ve APP15
+/// (EXIF, XMP, ICC, üretici bölümleri) ya da yorum (COM). Yalnızca JFIF (APP0) ve Adobe (APP14)
+/// işaretli JPEG'e dokunulmaz (bayt bayt aynı kalır).
+fn jpeg_has_metadata(b: &[u8]) -> bool {
+    if !b.starts_with(&[0xFF, 0xD8]) {
+        return false;
+    }
+    let mut i = 2;
+    while i + 4 <= b.len() {
+        if b[i] != 0xFF {
+            return false;
+        }
+        let marker = b[i + 1];
+        if marker == 0xFF {
+            i += 1;
+            continue;
+        }
+        if marker == 0xDA || marker == 0xD9 {
+            return false;
+        }
+        if matches!(marker, 0xE1..=0xED | 0xEF | 0xFE) {
+            return true;
+        }
+        let len = usize::from(u16::from_be_bytes([b[i + 2], b[i + 3]]));
+        if len < 2 {
+            return false;
+        }
+        i += 2 + len;
+    }
+    false
+}
+
+/// Akışın tek süzgeci DCT (JPEG) mi.
+fn dct_only(d: &lopdf::Dictionary) -> bool {
+    match d.get(b"Filter") {
+        Ok(Object::Name(n)) => n == b"DCTDecode" || n == b"DCT",
+        Ok(Object::Array(a)) => {
+            a.len() == 1 && matches!(&a[0], Object::Name(n) if n == b"DCTDecode" || n == b"DCT")
+        }
+        _ => false,
+    }
 }
 
 /// PDF/A-1 nesne akışlarını ve çapraz başvuru akışlarını yasaklar (PDF 1.4 tabanlı). Belge
@@ -327,5 +405,42 @@ mod tests {
             miniz_oxide::inflate::decompress_to_vec_zlib(&z).unwrap(),
             data
         );
+    }
+
+    #[test]
+    fn only_jpegs_with_metadata_segments_are_rewritten() {
+        let seg = |m: u8, body: &[u8]| {
+            let mut v = vec![0xFF, m];
+            v.extend(((body.len() + 2) as u16).to_be_bytes());
+            v.extend(body);
+            v
+        };
+        let sos = seg(0xDA, &[1, 1, 0, 0, 63, 0]);
+        let jpeg = |segs: &[Vec<u8>]| {
+            let mut v = vec![0xFF, 0xD8];
+            for x in segs {
+                v.extend(x);
+            }
+            v.extend(&sos);
+            v.extend([0x12, 0xFF, 0xD9]);
+            v
+        };
+        let jfif = seg(0xE0, b"JFIF\0\x01\x02\0\0\x01\0\x01\0\0");
+        let adobe = seg(0xEE, b"Adobe\0\x64\0\0\0\0\x01");
+        let dqt = seg(0xDB, &[0; 65]);
+        assert!(!jpeg_has_metadata(&jpeg(&[
+            jfif.clone(),
+            adobe.clone(),
+            dqt.clone()
+        ])));
+        for m in [0xE1, 0xE2, 0xED, 0xEF, 0xFE] {
+            assert!(
+                jpeg_has_metadata(&jpeg(&[jfif.clone(), seg(m, b"GIZLI"), dqt.clone()])),
+                "{m:x}"
+            );
+        }
+        // Tarama verisindeki baytlar bölüm sayılmaz; JPEG olmayan veri dokunulmaz.
+        assert!(!jpeg_has_metadata(b"\x89PNG\r\n"));
+        assert!(!jpeg_has_metadata(&[0xFF, 0xD8, 0xFF, 0xE1]));
     }
 }

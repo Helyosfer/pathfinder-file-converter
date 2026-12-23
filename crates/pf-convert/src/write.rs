@@ -1,5 +1,9 @@
 //! Sonucu diske yazma. Önce aynı klasörde gizli bir geçici dosyaya yazılır, sonra boş bir ada
 //! bağlanır. Var olan hiçbir dosyanın üzerine yazılmaz, yarım iş arkasında dosya bırakmaz.
+//!
+//! İzinler (Unix): geçici dosyalar ve sayfa dosyaları oluşturuldukları andan itibaren 0600, çok
+//! sayfalı çıktı klasörü 0700 açılır; yarım çıktı başkalarınca okunamaz. İş bitince
+//! [`settle_permissions`] çıktıya kaynağınkinden geniş olmayan izni verir.
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -126,7 +130,14 @@ impl TempFile {
             let path = dir.join(format!(".pathfinder-{}-{n}.tmp", std::process::id()));
             // Çökme ya da elektrik kesintisinden sonra temizlenebilsin diye önce deftere yazılır.
             crate::journal::intent(&path);
-            match OpenOptions::new().write(true).create_new(true).open(&path) {
+            let mut o = OpenOptions::new();
+            o.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                o.mode(0o600);
+            }
+            match o.open(&path) {
                 Ok(_) => {
                     crate::journal::created(&path);
                     return Ok(TempFile { path });
@@ -176,8 +187,9 @@ impl Drop for TempFile {
     }
 }
 
-/// Çok sayfalı çıktı klasörü. Klasör bu iş için yeni açılır; iş tamamlanmadan bırakılırsa
-/// içindekilerle birlikte silinir.
+/// Çok sayfalı çıktı klasörü. Klasör bu iş için yeni açılır (0700) ve deftere girer; iş tamamlanmadan
+/// bırakılırsa yalnızca bu işin yazdığı sayfalar silinir, klasör de ancak boş kalırsa silinir
+/// (özyinelemeli silme yok: kullanıcının sonradan koyduğu bir dosya kalır).
 pub(crate) struct PagesDir {
     path: PathBuf,
     stem: std::ffi::OsString,
@@ -194,10 +206,18 @@ impl PagesDir {
         total: usize,
         to: Format,
     ) -> Result<Self, ConvertError> {
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut b = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
+        }
         for n in 0..=MAX_SUFFIX {
             let path = dir.join(pages_dir_name(stem, n));
-            match fs::create_dir(&path) {
+            match b.create(&path) {
                 Ok(()) => {
+                    crate::journal::dir_created(&path);
                     return Ok(PagesDir {
                         path,
                         stem: stem.to_os_string(),
@@ -205,7 +225,7 @@ impl PagesDir {
                         to,
                         files: Vec::with_capacity(total),
                         done: false,
-                    })
+                    });
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(ConvertError::from_write(&e)),
@@ -223,20 +243,27 @@ impl PagesDir {
         let path = self
             .path
             .join(page_name(&self.stem, page, self.total, self.to));
-        let mut f = File::options()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|e| ConvertError::from_write(&e))?;
+        crate::journal::page_intent(&path);
+        let mut o = File::options();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600);
+        }
+        let mut f = o.open(&path).map_err(|e| ConvertError::from_write(&e))?;
+        crate::journal::page_created(&path);
+        // Yazma yarıda kalsa da bırakılırken silinsin diye hemen listeye.
+        self.files.push(path);
         f.write_all(bytes)
             .and_then(|()| f.sync_all())
             .map_err(|e| ConvertError::from_write(&e))?;
-        self.files.push(path);
         Ok(())
     }
 
     pub(crate) fn finish(mut self) -> (PathBuf, Vec<PathBuf>) {
         self.done = true;
+        crate::journal::committed(&self.path);
         (
             std::mem::take(&mut self.path),
             std::mem::take(&mut self.files),
@@ -247,9 +274,58 @@ impl PagesDir {
 impl Drop for PagesDir {
     fn drop(&mut self) {
         if !self.done {
-            let _ = fs::remove_dir_all(&self.path);
+            for f in &self.files {
+                let _ = fs::remove_file(f);
+            }
+            // Boş değilse (kullanıcının dosyası) kalır.
+            let _ = fs::remove_dir(&self.path);
         }
     }
+}
+
+/// Çıktının izni: kaynağınkinden geniş okuma ya da yazma erişimi kazanmaz, umask'e uyar ve sahibi
+/// her zaman okuyup yazabilir. Kaynak 0600 ise çıktı 0600, 0644 ise (umask 022) 0644 olur.
+/// Klasör (çok sayfalı çıktı) aynı okuma erişimini alır, girilebilir (x) olur. Yalnızca bu işin
+/// oluşturduğu çıktılara uygulanır; izin desteklemeyen dosya sistemlerinde (FAT) hata yok sayılır.
+#[cfg(unix)]
+pub(crate) fn settle_permissions(src: &Path, files: &[PathBuf], dir: Option<&Path>) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(m) = fs::metadata(src) else { return };
+    let umask = process_umask();
+    let file_mode = (0o600 | (m.permissions().mode() & 0o066)) & 0o666 & !umask;
+    for f in files {
+        if fs::symlink_metadata(f).is_ok_and(|m| m.file_type().is_file()) {
+            let _ = fs::set_permissions(f, fs::Permissions::from_mode(file_mode));
+        }
+    }
+    if let Some(d) = dir {
+        let mut dir_mode = 0o700;
+        if file_mode & 0o040 != 0 {
+            dir_mode |= 0o050;
+        }
+        if file_mode & 0o004 != 0 {
+            dir_mode |= 0o005;
+        }
+        if fs::symlink_metadata(d).is_ok_and(|m| m.file_type().is_dir()) {
+            let _ = fs::set_permissions(d, fs::Permissions::from_mode(dir_mode & !umask));
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn settle_permissions(_src: &Path, _files: &[PathBuf], _dir: Option<&Path>) {}
+
+/// Sürecin umask'i (`/proc/self/status`, Linux 4.7+); okunamazsa yaygın varsayılan 022.
+#[cfg(unix)]
+fn process_umask() -> u32 {
+    fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find_map(|l| l.strip_prefix("Umask:"))
+                .and_then(|v| u32::from_str_radix(v.trim(), 8).ok())
+        })
+        .unwrap_or(0o022)
 }
 
 #[cfg(test)]
@@ -280,6 +356,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn dangling_symlink_counts_as_taken() {
         let d = tempfile::tempdir().unwrap();
@@ -288,6 +365,7 @@ mod tests {
         assert_eq!(p, d.path().join("a (1).png"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn read_only_dir_reports_and_leaves_nothing() {
         use std::os::unix::fs::PermissionsExt;
@@ -321,5 +399,46 @@ mod tests {
         assert_eq!(dir, d.path().join("rapor (1)"));
         assert_eq!(names(&dir), ["rapor-01.png", "rapor-02.png"]);
         assert_eq!(files.len(), 2);
+    }
+
+    #[cfg(unix)]
+    fn mode(p: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        fs::symlink_metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    /// Geçici dosya ilk andan itibaren yalnızca sahibine açık (umask ne olursa olsun); yarım çıktı
+    /// başkalarınca okunamaz.
+    #[cfg(unix)]
+    #[test]
+    fn temp_files_and_pages_are_private_from_the_start() {
+        let d = tempfile::tempdir().unwrap();
+        let t = TempFile::create(d.path()).unwrap();
+        assert_eq!(mode(t.path()), 0o600);
+        let s = StreamFile::create(d.path()).unwrap();
+        assert_eq!(mode(&s.tmp.path), 0o600);
+        drop(s);
+        let mut pages = PagesDir::create(d.path(), OsStr::new("r"), 2, Format::Png).unwrap();
+        assert_eq!(mode(pages.path()), 0o700);
+        pages.add(1, b"1").unwrap();
+        let first = pages
+            .path()
+            .join(page_name(OsStr::new("r"), 1, 2, Format::Png));
+        assert_eq!(mode(&first), 0o600);
+    }
+
+    /// Bırakılan (yarım) sayfa klasöründe kullanıcının eklediği bir dosya varsa klasör özyinelemeli
+    /// silinmez: yalnızca bizim yazdığımız sayfalar gider, klasör ve yabancı dosya kalır.
+    #[test]
+    fn abandoned_pages_dir_never_removes_unknown_content() {
+        let d = tempfile::tempdir().unwrap();
+        let path = {
+            let mut pages = PagesDir::create(d.path(), OsStr::new("r"), 3, Format::Png).unwrap();
+            pages.add(1, b"1").unwrap();
+            fs::write(pages.path().join("kullanici.txt"), b"benim").unwrap();
+            pages.path().to_path_buf()
+        };
+        assert_eq!(names(&path), ["kullanici.txt"]);
+        assert_eq!(fs::read(path.join("kullanici.txt")).unwrap(), b"benim");
     }
 }

@@ -1,0 +1,38 @@
+From 63722c69b3c38f7e7cd40e6b07ee8e2ec74c4d9f Mon Sep 17 00:00:00 2001
+From: Michael Niedermayer
+Date: Sat, 28 Nov 2026 08:48:17 +0100
+Subject: [PATCH] avcodec/jpeglsdec: check A[Q] for overflow in
+ ls_get_code_runterm()
+
+Fixes: signed integer overflow
+Fixes: infinite loop
+Fixes: xhbcY9rjhEbQ/attack.jls
+Fixes: ANT-2026-MI1AYE0K
+Found-by: Anthropic's OSS Scanner
+
+Signed integer overflow Replicated through UnModified FFmpeg with UBSAN
+Infinite loop Replicated through UnModified FFmpeg with GDB
+
+diff --git a/libavcodec/jpeglsdec.c b/libavcodec/jpeglsdec.c
+index 0ab73eb3e422c522b2c71c19adf27bfb924f36d7..26beab1c4bf99f6df03b0a217cc548ae28a5775f 100644
+--- a/libavcodec/jpeglsdec.c
++++ b/libavcodec/jpeglsdec.c
+@@ -186,7 +186,8 @@ static inline int ls_get_code_regular(GetBitContext *gb, JLSState *state, int Q)
+ static inline int ls_get_code_runterm(GetBitContext *gb, JLSState *state,
+                                       int RItype, int limit_add)
+ {
+-    int k, ret, temp, map;
++    int k, ret, map;
++    unsigned temp;
+     int Q = 365 + RItype;
+ 
+     temp = state->A[Q];
+@@ -218,7 +219,7 @@ static inline int ls_get_code_runterm(GetBitContext *gb, JLSState *state,
+         ret = ret >> 1;
+     }
+ 
+-    if (FFABS(ret) > 0xFFFF)
++    if (FFABS(ret) > 0xFFFF || FFABS(ret) - RItype > INT_MAX - state->A[Q])
+         return -0x10000;
+     /* update state */
+     state->A[Q] += FFABS(ret) - RItype;

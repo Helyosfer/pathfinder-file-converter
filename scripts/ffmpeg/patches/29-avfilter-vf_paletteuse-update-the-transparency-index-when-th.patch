@@ -1,0 +1,22 @@
+From a642fda28dba6db4b6953e9a1326e7081f55dc71 Mon Sep 17 00:00:00 2001
+From: Michael Niedermayer
+Date: Sat, 28 Nov 2026 05:41:48 +0100
+Subject: [PATCH] avfilter/vf_paletteuse: update the transparency index when
+ the transparent color is moved
+
+Fixes: H8m4TaEn60I6
+
+Found during triage/review of the security report AISLE-2026-R0057
+
+diff --git a/libavfilter/vf_paletteuse.c b/libavfilter/vf_paletteuse.c
+index b0c5645014b3e1ff9445dab0ee1d827df5835241..2722eeaeadcd2a3167fd6171d3bce3d6c5f570e9 100644
+--- a/libavfilter/vf_paletteuse.c
++++ b/libavfilter/vf_paletteuse.c
+@@ -657,6 +657,7 @@ static void load_colormap(PaletteUseContext *s)
+ 
+     if (s->transparency_index >= 0) {
+         FFSWAP(uint32_t, s->palette[s->transparency_index], s->palette[255]);
++        s->transparency_index = 255;
+     }
+ 
+     /* disable transparent colors and dups */

@@ -250,6 +250,37 @@ describe('profilePlan', () => {
     ]);
   });
 
+  it.each(['pdf', 'gif', 'tiff', 'bmp', 'ico'] as const)('skips images for a size-limited %s target', (image) => {
+    const items = add([], info('a.png', [image]));
+    const saved = profile({ targets: { image }, maxBytes: 2_000_000 });
+    expect(profilePlan(items, saved)).toEqual([]);
+    expect(profilePlan(items, { ...saved, maxBytes: null })).toMatchObject([
+      { path: 'a.png', task: { op: 'convert', target: { format: image } } },
+    ]);
+  });
+
+  it.each(['jpeg', 'png', 'webp', 'avif'] as const)('compresses images to a size-limited %s target', (image) => {
+    const plan = profilePlan(add([], info('a.png')), profile({ targets: { image }, maxBytes: 2_000_000 }));
+    expect(plan).toMatchObject([
+      { path: 'a.png', task: { op: 'compress', maxBytes: 2_000_000, to: image === 'png' ? null : image } },
+    ]);
+  });
+
+  it('keeps the original image format or JPG fallback without a target', () => {
+    expect(profilePlan(files, profile({ maxBytes: 2_000_000 }))).toMatchObject([
+      { path: 'a.png', task: { op: 'compress', to: null } },
+      { path: 'b.heic', task: { op: 'compress', to: 'jpeg' } },
+      { path: 'e.pdf', task: { op: 'compress', to: null } },
+    ]);
+  });
+
+  it('still compresses PDFs as PDFs when the image target is incompatible', () => {
+    const saved = profile({ targets: { image: 'gif', pdf: 'png' }, maxBytes: 2_000_000 });
+    expect(profilePlan(files, saved)).toMatchObject([
+      { path: 'e.pdf', task: { op: 'compress', to: null, label: 'PDF' } },
+    ]);
+  });
+
   it('leaves running and finished files alone', () => {
     let s = reducer(files, { type: 'start', path: 'a.png', id: 'j', task: JPG });
     s = reducer(s, { type: 'start', path: 'c.flac', id: 'k', task: JPG });
@@ -315,6 +346,28 @@ describe('timing and batches', () => {
     s = reducer(s, { type: 'progress', id: 'jb', progress: 0.1, at: 4 });
     expect([...startedIds(s, 2)].sort()).toEqual(['jb', 'jc']);
     expect([...startedIds(s, 1)]).toEqual(['jb']);
+  });
+
+  it('a job waiting for the GPU is neither running nor assumed to be', () => {
+    let s = add([], vid('a'), vid('b'), vid('c'));
+    s = start(s, 'a', 'ja', 1);
+    s = start(s, 'b', 'jb', 2);
+    s = start(s, 'c', 'jc', 3);
+    s = reducer(s, { type: 'progress', id: 'ja', progress: 0.4, at: 4 });
+    s = reducer(s, { type: 'progress', id: 'jb', progress: 0.05, at: 4 });
+    s = reducer(s, { type: 'gpuWaiting', id: 'jb' });
+    expect(s[1].job).toMatchObject({ state: 'queued', waitingForGpu: true, progress: 0, samples: [] });
+    expect((s[1].job as { beganAt?: number }).beganAt).toBeUndefined();
+    // Beklerken yer kaplamaz: ondan sonra istenen iş çalışıyor olabilir.
+    expect([...startedIds(s, 2)].sort()).toEqual(['ja', 'jc']);
+    // Sırası gelince (0 olayı) çalışır; süresi o andan sayılır.
+    s = reducer(s, { type: 'progress', id: 'jb', progress: 0, at: 90 });
+    expect(s[1].job).toMatchObject({ state: 'running', progress: 0, beganAt: 90 });
+    expect(s[1].job).not.toHaveProperty('waitingForGpu', true);
+    // Biten ya da iptal edilen işe geç gelen bekleme olayı yok sayılır.
+    s = reducer(s, { type: 'cancelled', id: 'jb' });
+    s = reducer(s, { type: 'gpuWaiting', id: 'jb' });
+    expect(s[1].job.state).toBe('cancelled');
   });
 
   it('summarises the running batch, weighted by file size', () => {

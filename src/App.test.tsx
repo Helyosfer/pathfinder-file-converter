@@ -1,8 +1,9 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseMb } from './features/convert/format';
 import i18n from './i18n';
-import type { CompressResult, FileInfo, JobResult, Settings } from './lib/ipc';
+import type { CompressResult, FileInfo, JobEvent, JobResult, Settings } from './lib/ipc';
 
 const mocks = vi.hoisted(() => ({
   inspect: vi.fn(),
@@ -20,9 +21,15 @@ const mocks = vi.hoisted(() => ({
   gpuStatus: vi.fn(),
   appVersion: vi.fn(),
   openSupportLink: vi.fn(),
+  openh264Status: vi.fn(),
+  openh264Download: vi.fn(),
+  openh264Cancel: vi.fn(),
+  openh264SetEnabled: vi.fn(),
+  openh264Remove: vi.fn(),
+  openh264License: vi.fn(),
 }));
 
-vi.mock('./lib/ipc', () => ({ api: mocks }));
+vi.mock('./lib/ipc', () => ({ api: mocks, OPENH264_NOTICE: 'OpenH264 Video Codec provided by Cisco Systems, Inc.' }));
 
 import App from './App';
 
@@ -51,6 +58,13 @@ const mp4 = (path: string): FileInfo => ({
   targets: [{ format: 'webm', label: 'WEBM', top: true }],
 });
 
+const webm = (path: string): FileInfo => ({
+  ...mp4(path),
+  format: 'webm',
+  label: 'WEBM',
+  targets: [{ format: 'mp4', label: 'MP4', top: true }],
+});
+
 const flac = (path: string): FileInfo => ({
   ...png(path),
   format: 'flac',
@@ -72,7 +86,7 @@ const unknown = (path: string): FileInfo => ({
 });
 
 const byExt = (p: string) =>
-  p.endsWith('.mp4') ? mp4(p) : p.endsWith('.flac') ? flac(p) : p.endsWith('.xyz') ? unknown(p) : png(p);
+  p.endsWith('.mp4') ? mp4(p) : p.endsWith('.webm') ? webm(p) : p.endsWith('.flac') ? flac(p) : p.endsWith('.xyz') ? unknown(p) : png(p);
 
 const configured = (over: Partial<Settings> = {}): Settings => ({
   version: 1,
@@ -104,6 +118,18 @@ beforeEach(() => {
   mocks.cancel.mockResolvedValue(undefined);
   mocks.getSettings.mockResolvedValue(configured());
   mocks.saveSettings.mockImplementation(async (s: Settings) => s);
+  mocks.openh264Status.mockResolvedValue({
+    state: 'notInstalled',
+    enabled: false,
+    version: null,
+    availableVersion: '2.7.0',
+    lastError: null,
+  });
+});
+
+afterEach(() => {
+  // İsteğe bağlı bileşen hiçbir akışta kendiliğinden indirilmez.
+  expect(mocks.openh264Download).not.toHaveBeenCalled();
 });
 
 afterEach(async () => {
@@ -121,7 +147,7 @@ async function open(settings?: Settings) {
 
 async function addFiles(user: ReturnType<typeof userEvent.setup>, paths: string[]) {
   mocks.pickFiles.mockResolvedValue(paths);
-  await user.click(screen.getAllByRole('button', { name: 'Choose files' })[0]);
+  await user.click(screen.getAllByRole('button', { name: /^(Choose files|Dosya seç)$/ })[0]);
   await screen.findByText(paths[0].split('/').pop()!);
 }
 
@@ -227,6 +253,38 @@ describe('App', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    ['en', 'Waiting for the GPU…', 'Cancel a.webm'],
+    ['tr', 'Ekran kartı sırası bekleniyor…', 'a.webm dönüşümünü iptal et'],
+  ] as const)('shows a job waiting for the GPU as waiting, without a dialog (%s)', async (language, text, cancelName) => {
+    const user = await open(configured({ language }));
+    let event!: (e: JobEvent) => void;
+    mocks.convert.mockImplementation(
+      (_id: string, _path: string, _t: string, _out: string | null, onEvent: (e: JobEvent) => void) => {
+        event = onEvent;
+        return new Promise<JobResult>(() => {});
+      },
+    );
+    await addFiles(user, ['/v/a.webm']);
+    await user.click(screen.getByRole('button', { name: 'MP4' }));
+    act(() => event(0));
+    act(() => event(0.05));
+    act(() => event('gpuWaiting'));
+    const bar = screen.getAllByRole('progressbar').find((el) => el.closest('li'))!;
+    expect(bar).toHaveAttribute('data-mode', 'waiting');
+    expect(bar).not.toHaveAttribute('aria-valuenow');
+    const row = within(bar.closest('li')!);
+    expect(row.getByText(text)).toBeInTheDocument();
+    expect(row.queryByText(/%/)).toBeNull();
+    expect(row.getByRole('button', { name: cancelName })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => event(0));
+    expect(row.queryByText(text)).toBeNull();
+    expect(bar).toHaveAttribute('data-mode', 'indeterminate');
+    await user.click(row.getByRole('button', { name: cancelName }));
+    expect(mocks.cancel).toHaveBeenCalledTimes(1);
   });
 
   it('does not offer to retry errors that come from the file itself', async () => {
@@ -457,6 +515,13 @@ describe('App', () => {
     expect(mocks.gpuStatus).toHaveBeenCalledTimes(1);
   });
 
+  it('says the GPU is in use instead of missing when it could not be checked', async () => {
+    mocks.gpuStatus.mockResolvedValue({ available: false, busy: true });
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByText(/^In use by another job right now/)).toBeInTheDocument();
+  });
+
   it('keeps the CPU fallback visible if probing fails', async () => {
     mocks.gpuStatus.mockRejectedValue(new Error('probe failed'));
     const user = await open(configured({ language: 'tr', hwVideo: 'on' }));
@@ -485,7 +550,9 @@ describe('App', () => {
     await user.click(within(panel).getByRole('switch', { name: 'Advanced mode' }));
     const sw = within(panel).getByRole('switch', keep);
     expect(sw).toHaveAttribute('aria-checked', 'false');
-    expect(within(panel).getByText(/removes GPS location, phone model and capture date/)).toBeInTheDocument();
+    expect(
+      within(panel).getByText(/leaves location, device, dates and other tags out of converted photos, videos, audio \(including cover art\) and compressed PDFs/),
+    ).toBeInTheDocument();
     await user.click(sw);
     expect(mocks.saveSettings.mock.lastCall![0]).toMatchObject({ advanced: true, keepMetadata: true });
     expect(within(panel).getByRole('switch', keep)).toHaveAttribute('aria-checked', 'true');
@@ -505,8 +572,179 @@ describe('App', () => {
   });
 });
 
+describe.each(['tr', 'en'] as const)('profile size limit (%s)', (language) => {
+  async function editLimits(...limits: number[]) {
+    const profiles = limits.map((maxBytes, i) => ({
+      id: String(i), name: `P${i}`, targets: {}, maxBytes, outputDir: null,
+    }));
+    const user = await open(configured({ language, profiles }));
+    await user.click(screen.getByRole('button', { name: i18n.t('settings.title') }));
+    const inputs = screen.getAllByPlaceholderText<HTMLInputElement>(i18n.t('settings.profiles.noLimit'));
+    return { user, inputs };
+  }
+
+  it('round-trips the displayed MB text down to the byte without grouping', async () => {
+    const limits = [1e9, 1e10, 1_234_567, 1_500_000, 50_000];
+    const { inputs } = await editLimits(...limits);
+    expect(inputs.map((input) => parseMb(input.value))).toEqual(limits);
+    expect(inputs[0]).toHaveValue('1000');
+    expect(inputs[1]).toHaveValue('10000');
+  });
+
+  it('does not save an untouched 1000 MB limit on blur or Enter', async () => {
+    const { user, inputs } = await editLimits(1e9);
+    await user.click(inputs[0]);
+    await user.tab();
+    await user.click(inputs[0]);
+    await user.keyboard('{Enter}');
+    expect(mocks.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('saves a manually entered decimal limit in bytes', async () => {
+    const { user, inputs } = await editLimits(1e9);
+    await user.clear(inputs[0]);
+    await user.type(inputs[0], language === 'tr' ? '1,5' : '1.5');
+    await user.tab();
+    expect(mocks.saveSettings.mock.lastCall![0].profiles[0].maxBytes).toBe(1_500_000);
+  });
+});
+
+it.each([
+  ['tr', 'Resimler atlanacak. PDF hedefi için boyut sınırını kaldırın.'],
+  ['en', 'Images will be skipped. Remove the size limit to use PDF.'],
+] as const)('warns about an incompatible profile target only with a size limit (%s)', async (language, warning) => {
+  const profile = { id: 'p', name: 'P', targets: { image: 'pdf' as const }, maxBytes: 2_000_000, outputDir: null };
+  const user = await open(configured({ language, profiles: [profile] }));
+  await user.click(screen.getByRole('button', { name: i18n.t('settings.title') }));
+  const editor = within(screen.getByRole('group', { name: 'P' }));
+  const target = editor.getByRole('combobox', { name: i18n.t('kinds.image') });
+  expect(editor.getByRole('alert')).toHaveTextContent(warning);
+  await user.selectOptions(target, 'webp');
+  expect(editor.queryByRole('alert')).toBeNull();
+  await user.selectOptions(target, 'pdf');
+  expect(editor.getByRole('alert')).toHaveTextContent(warning);
+  await user.clear(editor.getByPlaceholderText(i18n.t('settings.profiles.noLimit')));
+  await user.tab();
+  expect(editor.queryByRole('alert')).toBeNull();
+});
+
+function pendingSave() {
+  let resolve!: (s: Settings) => void;
+  let reject!: (code: string) => void;
+  const promise = new Promise<Settings>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  mocks.saveSettings.mockReturnValueOnce(promise);
+  return { resolve, reject };
+}
+
+describe('settings saves', () => {
+  it('restores the confirmed privacy setting and shows the error until a successful save', async () => {
+    const user = await open(configured({ advanced: true, keepMetadata: true }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const panel = within(screen.getByRole('dialog'));
+    const keep = panel.getByRole('switch', { name: 'Keep location and device info' });
+    mocks.saveSettings.mockRejectedValueOnce('readOnly');
+    await user.click(keep);
+    expect(mocks.saveSettings.mock.lastCall![0].keepMetadata).toBe(false);
+    expect(keep).toHaveAttribute('aria-checked', 'true');
+    expect(panel.getByRole('alert')).toHaveTextContent(i18n.t('errors.readOnly'));
+    await user.click(panel.getByRole('button', { name: 'Close settings' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('errors.readOnly'));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('switch', { name: 'Keep location and device info' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('serializes saves and keeps both edits when the first request fails late', async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const first = pendingSave();
+    const second = pendingSave();
+    const advanced = screen.getByRole('switch', { name: 'Advanced mode' });
+    await user.click(advanced);
+    const keep = screen.getByRole('switch', { name: 'Keep location and device info' });
+    await user.click(keep);
+    expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
+    await act(async () => first.reject('write'));
+    expect(mocks.saveSettings).toHaveBeenCalledTimes(2);
+    const next = mocks.saveSettings.mock.lastCall![0];
+    expect(next).toMatchObject({ advanced: true, keepMetadata: true });
+    expect(advanced).toHaveAttribute('aria-checked', 'true');
+    expect(keep).toHaveAttribute('aria-checked', 'true');
+    await act(async () => second.resolve(next));
+    expect(screen.getByRole('switch', { name: 'Keep location and device info' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('rolls back the last failed edit to the preceding server response', async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const first = pendingSave();
+    mocks.saveSettings.mockRejectedValueOnce('noSpace');
+    await user.click(screen.getByRole('switch', { name: 'Advanced mode' }));
+    await user.click(screen.getByRole('switch', { name: 'Show thumbnails' }));
+    const saved = configured({ advanced: true, perf: { ...configured().perf, jobs: 1 } });
+    await act(async () => first.resolve(saved));
+    expect(screen.getByRole('slider')).toHaveValue('1');
+    expect(screen.getByRole('switch', { name: 'Show thumbnails' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('errors.noSpace'));
+  });
+
+  it('preserves all queued changes while an earlier request is pending', async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const first = pendingSave();
+    await user.click(screen.getByRole('switch', { name: 'Advanced mode' }));
+    await user.click(screen.getByRole('switch', { name: 'Show thumbnails' }));
+    await user.click(screen.getByRole('switch', { name: 'Show category tabs' }));
+    expect(mocks.saveSettings).toHaveBeenCalledTimes(1);
+    await act(async () => first.resolve(configured({ advanced: true })));
+    expect(mocks.saveSettings.mock.lastCall![0]).toMatchObject({
+      advanced: true, thumbnails: true, hideCategoryTabs: true,
+    });
+    expect(screen.getByRole('switch', { name: 'Show category tabs' })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('restores the language when saving it fails', async () => {
+    const user = await open();
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const request = pendingSave();
+    await user.click(screen.getByRole('radio', { name: 'Türkçe' }));
+    expect(i18n.language).toBe('tr');
+    await act(async () => request.reject('write'));
+    expect(i18n.language).toBe('en');
+    expect(screen.getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('Settings could not be saved.');
+  });
+});
+
 describe('first run', () => {
   const fresh = (): Settings => ({ ...configured(), language: null, perf: { level: 'low', configured: false, jobs: 1, compressSeconds: 5 } });
+
+  it('keeps the selected language for the first-run save error', async () => {
+    const user = await open(fresh());
+    expect(i18n.language).toBe('en');
+    await user.click(screen.getByRole('radio', { name: 'Türkçe' }));
+    await user.click(screen.getByRole('button', { name: 'Devam' }));
+    mocks.saveSettings.mockRejectedValueOnce('write');
+    await user.click(screen.getByRole('button', { name: 'Atla' }));
+    expect(i18n.language).toBe('tr');
+    expect(screen.getByRole('alert')).toHaveTextContent('Ayarlar kaydedilemedi.');
+  });
+
+  it('opens the app when the first settings cannot be saved, and says so', async () => {
+    const user = await open(fresh());
+    const request = pendingSave();
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+    await act(async () => request.reject('noSpace'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Settings could not be saved. The disk is full.');
+    expect(screen.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+  });
 
   it('asks for the language, and skipping the scan picks the low level', async () => {
     const user = await open(fresh());

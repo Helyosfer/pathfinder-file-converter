@@ -58,7 +58,24 @@ export PF_LAME
 echo "PF_LAME=$PF_LAME"
 
 step "cargo test"
-cargo test --workspace
+# Koşullu testler (PF_TEST_OPENH264, PF_TEST_GPU) atladıklarını deftere yazar; libtest onları "ok" sayar.
+# Özet test adı sayar (log satırı değil) ve tanımsız değişken için hiç atlama yoksa durur.
+skip_ledger="$(mktemp -d)"
+trap 'rm -rf "$skip_ledger"' EXIT
+PF_SKIP_LEDGER="$skip_ledger" cargo test --workspace
+step "koşullu testlerin özeti (scripts/test-skips.py)"
+python3 scripts/test-skips.py "$skip_ledger" --expect PF_TEST_OPENH264 --expect PF_TEST_GPU
+rm -rf "$skip_ledger"
+trap - EXIT
+
+step "betik öz-testleri (test yalıtımı, çevrimdışı arayüz testi, kamu taraması, iş akışları; ağsız)"
+python3 scripts/test-video-worker.py --self-test
+# Ekransız arayüz testi yalnızca özel depoda.
+if [ -f scripts/test-ui-broadway.py ]; then python3 -I scripts/test-ui-broadway.py --self-test; fi
+python3 -I scripts/check-public-tree.py --self-test
+python3 -I scripts/check-workflows.py --self-test
+python3 -I scripts/check-workflows.py
+python3 -I scripts/gen-sbom.py --self-test
 
 step "npm test"
 npm test
@@ -70,6 +87,15 @@ if [ "$app" = 1 ]; then
   step "npm run app (hata ayıklama uygulaması, target/debug/pathfinder)"
   npm run app
 fi
+
+# OpenH264/ağ paket kapılarının öz-testleri (paketsiz, birkaç saniye): pf-ffmpeg'de OpenH264 kodu
+# yok, ara katman var, ağ kapalı; Cisco ikilisi taraması; lisanslar; --app ile uygulamanın tek
+# indirme adresi. Cisco ikilisi gerekmez: PF_TEST_OPENH264 / PF_TEST_OLD_FFMPEG yoksa ilgili
+# sınamalar ATLANDI yazar.
+step "OpenH264 ve ağ kapıları (scripts/verify-linux-packages.py --self-test-gates)"
+gate_args=(--self-test-gates --ffmpeg "$PF_FFMPEG")
+if [ "$app" = 1 ]; then gate_args+=(--app target/debug/pathfinder); fi
+python3 scripts/verify-linux-packages.py "${gate_args[@]}"
 
 if [ "$audit" = 1 ]; then
   step "cargo audit"

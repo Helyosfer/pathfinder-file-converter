@@ -9,6 +9,10 @@
 //! - ffmpeg'in standart hatası kullanıcıya gösterilmez; yalnızca hata kodunu seçmek için okunur.
 //! - Linux'ta ffmpeg, onu başlatan iş parçacığı (dönüşümü yürüten iş parçacığı; ffmpeg
 //!   bitene dek bekler) ölürse `SIGKILL` alır: işçi süreç öldürülünce ffmpeg arkada kalmaz.
+//! - İsteğe bağlı H.264 bileşeninin mühürlü memfd'si (`crate::openh264`) yalnızca libopenh264
+//!   kullanan çağrıya geçer (`Job::h264`): alt süreçte `FD_CLOEXEC` kaldırılır ve
+//!   `PF_OPENH264_FD` verilir. Diğer bütün çağrılarda `PF_OPENH264_FD` ortamdan silinir; memfd
+//!   `MFD_CLOEXEC` olduğundan onlara hiç geçmez.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -18,6 +22,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use crate::openh264::H264Codec;
 use crate::{Control, ConvertError};
 
 #[cfg(windows)]
@@ -65,7 +70,12 @@ pub(crate) struct Job<'a> {
     pub range: (f32, f32),
     /// Çıktının beklenen süresi (sn); bilinmiyorsa ilerleme `range.0`'da kalır.
     pub duration: Option<f64>,
+    /// Bu çağrı libopenh264 ile kodluyorsa H.264 bileşeni; yalnızca o zaman alt sürece geçer.
+    pub h264: Option<&'a H264Codec>,
 }
+
+/// Ara katmanın (`scripts/ffmpeg/openh264-shim`) bileşeni aradığı ortam değişkeni.
+const FD_ENV: &str = "PF_OPENH264_FD";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stdout {
@@ -137,8 +147,11 @@ pub(crate) fn run(bin: &Path, job: Job<'_>, rep: &Reporter<'_>) -> Result<Done, 
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    die_with_parent(&mut cmd);
+    let keep = pass_h264(&mut cmd, job.h264);
+    die_with_parent(&mut cmd, keep);
     let child = cmd.spawn().map_err(|_| ConvertError::MissingComponent)?;
+    #[cfg(windows)]
+    let _tree = crate::win::Job::adopt(&child);
     let mut guard = KillOnDrop(Some(child));
     let child = guard.0.as_mut().expect("süreç var");
 
@@ -223,7 +236,10 @@ pub(crate) fn run(bin: &Path, job: Job<'_>, rep: &Reporter<'_>) -> Result<Done, 
         eprintln!("ffmpeg {:?}\n{}", job.args, String::from_utf8_lossy(&err));
     }
     if !status.success() {
-        return Err(classify(&String::from_utf8_lossy(&err)));
+        return Err(classify_with(
+            &String::from_utf8_lossy(&err),
+            job.h264.is_some(),
+        ));
     }
     Ok(Done {
         stdout: captured,
@@ -245,8 +261,11 @@ pub(crate) fn probe(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    die_with_parent(&mut cmd);
+    let keep = pass_h264(&mut cmd, None);
+    die_with_parent(&mut cmd, keep);
     let child = cmd.spawn().map_err(|_| ConvertError::MissingComponent)?;
+    #[cfg(windows)]
+    let _tree = crate::win::Job::adopt(&child);
     let mut guard = KillOnDrop(Some(child));
     let child = guard.0.as_mut().expect("süreç var");
     let stderr = child.stderr.take().ok_or(ConvertError::Decode)?;
@@ -299,6 +318,20 @@ fn read_tail(mut r: impl Read) -> Vec<u8> {
     keep
 }
 
+/// Bileşen verilen çağrıda ffmpeg'in libopenh264'ü açamaması (ara katman yükleyemedi ya da
+/// kütüphane kodlayıcı oluşturamadı): bileşen bozuk. Bileşensiz çağrıda bu ileti beklenmez
+/// (H.264 rotası ffmpeg'den önce `NeedsH264` verir); orada genel sınıflama geçerli.
+fn classify_with(stderr: &str, h264_given: bool) -> ConvertError {
+    let s = stderr.to_ascii_lowercase();
+    if h264_given
+        && (s.contains("pf-openh264:")
+            || s.contains("libopenh264") && s.contains("unable to create encoder"))
+    {
+        return ConvertError::H264Broken;
+    }
+    classify(stderr)
+}
+
 /// ffmpeg'in hata dökümünden kullanıcıya gidecek kod.
 pub(crate) fn classify(stderr: &str) -> ConvertError {
     let s = stderr.to_ascii_lowercase();
@@ -306,6 +339,11 @@ pub(crate) fn classify(stderr: &str) -> ConvertError {
         ConvertError::NoSpace
     } else if s.contains("read-only file system") || s.contains("permission denied") {
         ConvertError::ReadOnly
+    } else if s.contains("dll mfplat.dll failed")
+        || s.contains("could not find any mft")
+        || s.contains("could not create mft")
+    {
+        ConvertError::NeedsMediaPack
     } else if s.contains("unknown encoder")
         || s.contains("encoder not found")
         || s.contains("no such filter")
@@ -340,12 +378,39 @@ impl Drop for KillOnDrop {
     }
 }
 
+/// Alt sürece geçecek bileşen tanıtıcısı: varsa `PF_OPENH264_FD` ayarlanır ve tanıtıcı numarası
+/// döner (alt süreçte `FD_CLOEXEC`'i `die_with_parent` kaldırır); yoksa değişken ortamdan silinir
+/// (dışarıdan gelen bir değer ffmpeg'e sızmasın).
 #[cfg(target_os = "linux")]
-fn die_with_parent(cmd: &mut Command) {
+fn pass_h264(cmd: &mut Command, h264: Option<&H264Codec>) -> Option<i32> {
+    use std::os::fd::{AsFd, AsRawFd};
+    match h264 {
+        Some(c) => {
+            let fd = c.as_fd().as_raw_fd();
+            cmd.env(FD_ENV, fd.to_string());
+            Some(fd)
+        }
+        None => {
+            cmd.env_remove(FD_ENV);
+            None
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn pass_h264(cmd: &mut Command, _h264: Option<&H264Codec>) -> Option<i32> {
+    // Başka sistemlerde bileşen yüklenemez (`H264Codec::load`); değişken yine de geçmez.
+    cmd.env_remove(FD_ENV);
+    None
+}
+
+/// `keep`: alt süreçte açık kalacak (CLOEXEC'i kaldırılacak) tek tanıtıcı.
+#[cfg(target_os = "linux")]
+fn die_with_parent(cmd: &mut Command, keep: Option<i32>) {
     use std::os::unix::process::CommandExt;
     let parent = rustix::process::getpid();
     // SAFETY: `fork` ile `exec` arasında yalnızca sinyal-güvenli sistem çağrıları yapılır
-    // (prctl, getppid); bellek ayrılmaz.
+    // (prctl, getppid, fcntl); bellek ayrılmaz.
     unsafe {
         cmd.pre_exec(move || {
             rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL))?;
@@ -353,15 +418,27 @@ fn die_with_parent(cmd: &mut Command) {
             if rustix::process::getppid() != Some(parent) {
                 return Err(std::io::Error::from_raw_os_error(3)); // ESRCH
             }
+            // Bileşen yalnızca bu çağrıya: tanıtıcı exec'ten sonra açık kalsın. Üst süreçte
+            // tanıtıcı CLOEXEC kalır; değişiklik yalnızca bu alt sürecin kopyasına.
+            if let Some(fd) = keep {
+                if libc::fcntl(fd, libc::F_SETFD, 0) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
             Ok(())
         });
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn die_with_parent(_cmd: &mut Command) {
-    // Windows'ta iş nesnesi (job object) ile yapılacak; macOS'ta karşılığı yok.
+/// Windows'ta ölüm bağı iş nesnesidir (`win::Job`): başlatan süreç çökse de tanıtıcısı kapanır ve
+/// ffmpeg biter. Burada yalnızca konsol penceresi açılması önlenir.
+#[cfg(windows)]
+fn die_with_parent(cmd: &mut Command, _keep: Option<i32>) {
+    crate::win::no_window(cmd);
 }
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn die_with_parent(_cmd: &mut Command, _keep: Option<i32>) {}
 
 /// `OsStr` argüman listesi kurmak için kısaltma.
 pub(crate) fn args<I, S>(it: I) -> Vec<OsString>
@@ -429,8 +506,12 @@ pub fn thumbnail(path: &Path) -> Option<Vec<u8>> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    die_with_parent(&mut cmd);
-    let mut guard = KillOnDrop(Some(cmd.spawn().ok()?));
+    let keep = pass_h264(&mut cmd, None);
+    die_with_parent(&mut cmd, keep);
+    let child = cmd.spawn().ok()?;
+    #[cfg(windows)]
+    let _tree = crate::win::Job::adopt(&child);
+    let mut guard = KillOnDrop(Some(child));
     let child = guard.0.as_mut()?;
     let mut pipe = child.stdout.take()?.take(32769);
     let reader = std::thread::Builder::new()
@@ -483,11 +564,99 @@ mod tests {
         );
     }
 
+    /// Media Foundation'ı olmayan Windows ("N" sürümleri): dosya bozuk denmemeli.
+    #[test]
+    fn a_missing_windows_encoder_is_not_a_damaged_file() {
+        for line in [
+            "[h264_mf @ 0x1] DLL mfplat.dll failed to open",
+            "[h264_mf @ 0x1] DLL mfplat.dll failed to find function MFTEnumEx",
+            "[h264_mf @ 0x1] could not find any MFT for the given media type",
+            "[h264_mf @ 0x1] could not create MFT",
+        ] {
+            let err = format!(
+                "{line}\n[vost#0:0/h264_mf @ 0x2] Error while opening encoder\n\
+                 [out#0/mp4 @ 0x3] Nothing was written into output file"
+            );
+            assert_eq!(classify(&err).code(), "needsMediaPack", "{line}");
+        }
+    }
+
+    #[test]
+    fn broken_component_is_reported_only_when_one_was_given() {
+        let err = "pf-openh264: OpenH264 bileşeni yüklenemedi\n\
+                   [libopenh264 @ 0x1] Unable to create encoder\n\
+                   [vost#0:0/libopenh264 @ 0x2] Error while opening encoder";
+        assert_eq!(classify_with(err, true), ConvertError::H264Broken);
+        assert_eq!(classify_with(err, false), classify(err));
+        assert_ne!(classify(err), ConvertError::H264Broken);
+        // Bileşenle de olsa başka hatalar kendi kodunu korur.
+        assert_eq!(
+            classify_with("No space left on device", true),
+            ConvertError::NoSpace
+        );
+    }
+
+    /// Bileşenin dosya tanıtıcısı ve `PF_OPENH264_FD` yalnızca bileşen verilen çağrıya geçer;
+    /// diğer çağrılar (çözümleme dahil) tanıtıcıyı görmez, ortam değişkenini de almaz.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn component_fd_goes_only_to_the_call_that_needs_it() {
+        use std::os::fd::{AsFd, AsRawFd};
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("ffmpeg");
+        std::fs::write(
+            &bin,
+            r#"#!/bin/sh
+for a do last=$a; done
+m=-
+for f in /proc/$$/fd/*; do
+  case "$(readlink "$f")" in /memfd:pf-openh264*) m="${f##*/}" ;; esac
+done
+echo "env=${PF_OPENH264_FD-yok} memfd=$m" > "${last#file:}"
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let codec = crate::openh264::H264Codec::for_test(b"deneme");
+        let fd = codec.as_fd().as_raw_fd();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let ctl = Control::new(&cancel, &|_| {});
+        let rep = Reporter::new(&ctl, 0.0);
+        for give in [false, true] {
+            let out = d.path().join(format!("{give}.txt"));
+            run(
+                &bin,
+                Job {
+                    args: vec![file_arg(&out).unwrap()],
+                    stdout: Stdout::Progress,
+                    stdin: None,
+                    range: (0.0, 1.0),
+                    duration: None,
+                    h264: give.then_some(&codec),
+                },
+                &rep,
+            )
+            .unwrap();
+            let want = if give {
+                format!("env={fd} memfd={fd}\n")
+            } else {
+                "env=yok memfd=-\n".to_string()
+            };
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), want);
+        }
+        // Çözümleme çağrısı bileşeni hiç görmez.
+        let out = d.path().join("probe.txt");
+        probe(&bin, &[file_arg(&out).unwrap()], &ctl).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "env=yok memfd=-\n");
+    }
+
     #[test]
     fn file_arg_is_absolute_and_prefixed() {
         let a = file_arg(Path::new("-v.mp4")).unwrap();
         let s = a.to_string_lossy();
-        assert!(s.starts_with("file:/"), "{s}");
-        assert!(s.ends_with("/-v.mp4"), "{s}");
+        let path = Path::new(s.strip_prefix("file:").unwrap());
+        assert!(path.is_absolute(), "{s}");
+        assert_eq!(path.file_name().unwrap(), "-v.mp4", "{s}");
     }
 }

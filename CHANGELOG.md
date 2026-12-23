@@ -4,9 +4,31 @@ All notable changes to Pathfinder File Converter will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - 2026-12-20
+## [0.1.0] - 2026-12-23
 
-Initial public Linux `x86_64` release candidate.
+First packaged release: `.AppImage`, `.deb` and `.tar.gz` for Linux `x86_64`, and a Windows `x64` preview.
+
+### Added
+- **Windows preview:** an installer that does not need administrator rights and a portable ZIP, both unsigned. H.264 encoding uses the graphics card (NVENC or Vulkan) or the encoder that is part of Windows, so the OpenH264 component is neither needed nor offered. The interface uses Microsoft's WebView2.
+
+### Fixed
+- **Videos no longer ask for the OpenH264 component just because the graphics card is busy.** Hardware encoding still handles one video at a time. Without the component, other videos that need the card now wait for their turn, show that they are waiting, can be cancelled, and continue on their own. A busy card, an unusable lock file, a missing card and a real encoder failure are now reported separately.
+- **A graphics card in use by another Pathfinder window at first launch is no longer remembered as missing.**
+- **Very large images no longer fail when converted to AVIF or GIF.** Encoding a 108-megapixel image to AVIF took longer than the two-minute limit for unresponsive jobs and was stopped. AVIF encoding now uses all processor cores and is about ten times faster with identical output, and long image encodes report that they are still running.
+- **Automatic mode uses the graphics card when the OpenH264 component is missing.** Light videos were left to the processor, which cannot encode H.264 without the component, so Pathfinder asked for the download while a working card was idle.
+- **A setting that could not be saved no longer looks saved.** With a full disk or a read-only settings folder, *Keep location and device info* could appear off while location data was still copied to the output. Pathfinder now shows the setting that is in effect and says that saving failed.
+- **A profile's size limit no longer shrinks when its field is only clicked.** A limit of 1000 MB could turn into 1 MB.
+- **Profiles no longer start conversions that cannot succeed.** Images are skipped, with a note in the editor, when a size limit is combined with a target that does not support one.
+
+### Security
+- **FFmpeg 9.1 now carries 29 fixes from the FFmpeg project that are not in a release yet,** including CVE-2026-156415 and CVE-2026-125243.
+
+### Changed
+- **Metadata removal now covers audio, video streams and PDF compression.** With *Keep location and device info* off (the default), audio tags and cover art, per-stream video tags (titles, handler names, timecode) and, when compressing a PDF, its document info, XMP and the EXIF of embedded JPEGs are no longer copied. Audio channel layout, stream language and chapter titles are kept. Turn the option on in advanced mode to keep tags.
+
+## Source preview - 2026-12-20
+
+Initial public Linux `x86_64` source; no packages were published.
 
 ### Added
 - **Local-first desktop app:** Tauri 2 + React 19 + TypeScript + Rust workspace with zero automatic network access, strict CSP, and per-job `--pf-worker` subprocess isolation.
@@ -16,4 +38,9 @@ Initial public Linux `x86_64` release candidate.
 - **Video conversions & audio extraction:** MP4 (H.264), MOV, MKV, WebM (VP9+Opus), AVI, GIF, plus MP3, WAV, M4A, FLAC, and OGG audio extraction (including 5.1 surround handling and silent-video `noAudio` detection); HDR PQ/HLG/Dolby Vision base-layer → SDR BT.709 tone mapping.
 - **Optional H.264 GPU acceleration (Linux):** Hardware probe (`NVENC → VAAPI → Vulkan → CPU`), single active GPU slot with concurrent CPU batching, `Automatic` / `On` / `Off` selector, NVENC memory tuning (`surfaces=8`, `bf=1` at 3840×2160 pixels or more, `bf=2` below), and silent fallback to CPU on missing drivers or mid-stream errors.
 - **Settings, profiles & i18n:** First-run system scan, reusable conversion profiles, About & support section with allowlisted browser-only links (`releases`, `issues`, `licenses`), and full English + Turkish UI.
-- **Packaging, licensing & verification:** Automated 7-bucket dependency classifier (`scripts/gen-licenses.py`) with SPDX expression parsing and verbatim notice collection (React, IBM Plex Sans OFL-1.1, Rust crates, FFmpeg, LAME, and AppImage `type2-runtime 20251108` + statically linked runtime libraries); Ubuntu 22.04 (`glibc >= 2.35`) `.tar.gz`, `AppImage`, `.deb`, `-licenses.tar.gz`, and `-corresponding-source.tar.gz` packaging with `PF_OFFLINE=1` offline rebuild support; automated `scripts/verify-linux-packages.py` release gate with 9 negative self-tests.
+- **Packaging, licensing & verification:** Automated 7-bucket dependency classifier (`scripts/gen-licenses.py`) with SPDX expression parsing and verbatim notice collection (React, IBM Plex Sans OFL-1.1, Rust crates, FFmpeg, LAME, and AppImage `type2-runtime 20251108` + statically linked runtime libraries); Ubuntu 22.04 (`glibc >= 2.35`) `.tar.gz`, `AppImage`, `.deb`, `-licenses.tar.gz`, and `-corresponding-source.tar.gz` packaging with `PF_OFFLINE=1` offline rebuild support; automated `scripts/verify-linux-packages.py` release gate with negative self-tests.
+- **Optional OpenH264 component (H.264 CPU encoding):** Cisco's official OpenH264 2.7.0 binary can be downloaded in *Settings → Optional components*, only on request, directly from `ciscobinary.openh264.org`, in a separate `--pf-component` process; it is verified against built-in SHA-256 values, can be turned off or removed, and Cisco's binary license is shown in full. Conversions remain local; the UI process, workers and `pf-ffmpeg` have no network access. Conversions that need H.264 CPU encoding without the component report a clear "component needed" state instead of failing silently.
+- **OpenH264 package gates:** `scripts/verify-linux-packages.py` rejects any package that contains Cisco's binary (by name, SONAME, SHA-256, inside `.bz2` or nested source archives) or OpenH264 encoder code, a `pf-ffmpeg` linked to `libopenh264` or with network/extra protocols enabled, a missing Cisco `BINARY_LICENSE`, and any download address in the app other than the pinned Cisco URL (`--self-test-gates` runs the gate self-tests without packages).
+
+### Changed
+- **`pf-ffmpeg` no longer contains OpenH264:** Instead of a statically linked OpenH264 build, `pf-ffmpeg` contains a small Pathfinder loader (`scripts/ffmpeg/openh264-shim/pf_openh264.c`, MIT OR Apache-2.0) compiled against the OpenH264 C API headers (BSD-2-Clause). The `libopenh264` decoder is disabled; H.264 decoding uses FFmpeg's built-in decoder. Packages, license bundle and corresponding source were updated accordingly (`licenses/openh264/`).

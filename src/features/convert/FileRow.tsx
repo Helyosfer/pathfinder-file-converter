@@ -136,11 +136,14 @@ function End({ item, highlight, started = false, ...act }: RowProps & RowActions
         job.task.op === 'compress'
           ? t('row.compressingHead', { limit: size(job.task.maxBytes) })
           : t('row.runningHead', { label: taskLabel(job.task) });
-      const sentence = !(started || reported)
-        ? t('row.queued')
-        : job.task.op === 'compress'
-          ? t('row.compressing', { limit: size(job.task.maxBytes), pct })
-          : t('row.running', { label: taskLabel(job.task), pct });
+      const waitingText = job.waitingForGpu ? t('row.gpuWaiting') : t('row.queued');
+      const sentence = job.waitingForGpu
+        ? t('row.gpuWaitingHint')
+        : !(started || reported)
+          ? waitingText
+          : job.task.op === 'compress'
+            ? t('row.compressing', { limit: size(job.task.maxBytes), pct })
+            : t('row.running', { label: taskLabel(job.task), pct });
       return (
         <div className="flex shrink-0 items-center gap-2.5">
           <JobProgress
@@ -151,6 +154,7 @@ function End({ item, highlight, started = false, ...act }: RowProps & RowActions
             beganAt={job.beganAt}
             head={head}
             sentence={sentence}
+            waitingText={waitingText}
           />
           <Button
             variant="ghost"

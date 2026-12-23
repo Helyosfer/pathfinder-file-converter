@@ -32,14 +32,19 @@ trait Encoder {
     fn finish(self: Box<Self>) -> Result<(), ConvertError>;
 }
 
+/// `keep_metadata` yoksa (varsayılan) etiketler ve kapak çıktıya yazılmaz; kanal düzeni kalır.
 pub(crate) fn convert(
     src: &Path,
     to: Format,
     ctl: &Control<'_>,
     dir: &Path,
     stem: &OsStr,
+    keep_metadata: bool,
 ) -> Result<Output, ConvertError> {
     let mut input = decode::Input::open(src)?;
+    if !keep_metadata {
+        input.info.tags = input.info.tags.technical_only();
+    }
     ctl.check()?;
     let mut out = StreamFile::create(dir)?;
     {

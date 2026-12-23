@@ -30,6 +30,7 @@ describe('settings', () => {
   it('shortens long folder paths', () => {
     expect(shortPath('/example/files/Pictures/Out')).toBe('…/Pictures/Out');
     expect(shortPath('/out')).toBe('/out');
+    expect(shortPath('C:\\Users\\Example\\Pictures')).toBe('…\\Example\\Pictures');
   });
 });
 

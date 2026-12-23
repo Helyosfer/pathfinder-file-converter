@@ -30,6 +30,9 @@ pub(crate) struct Stream {
     /// Kapak resmi (MP3/M4A kapağı, MKV eki): video sayılmaz.
     pub attached_pic: bool,
     pub default: bool,
+    /// Akışın dili (`(tur)` gibi üç harfli ISO 639-2 kodu); yoksa ya da `und` ise `None`.
+    /// Oynatıcının ses/altyazı seçimi için gereken teknik alan: metadata atılırken de korunur.
+    pub language: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub fps: Option<f64>,
@@ -202,12 +205,18 @@ fn parse_stream(s: &str) -> Option<Stream> {
     let digits = s.bytes().take_while(u8::is_ascii_digit).count();
     let index: usize = s[..digits].parse().ok()?;
     let mut rest = &s[digits..];
+    let mut language = None;
     // `[0x1]` kimliği ve `(und)` dili.
     loop {
         rest = if let Some(r) = rest.strip_prefix('[') {
             &r[r.find(']')? + 1..]
         } else if let Some(r) = rest.strip_prefix('(') {
-            &r[r.find(')')? + 1..]
+            let end = r.find(')')?;
+            let lang = &r[..end];
+            if lang.len() == 3 && lang.bytes().all(|b| b.is_ascii_lowercase()) && lang != "und" {
+                language = Some(lang.to_string());
+            }
+            &r[end + 1..]
         } else {
             break;
         };
@@ -233,6 +242,7 @@ fn parse_stream(s: &str) -> Option<Stream> {
         codec,
         attached_pic: desc.contains("(attached pic)"),
         default: desc.contains("(default)"),
+        language,
         width: None,
         height: None,
         fps: None,
@@ -412,8 +422,11 @@ At least one output file must be specified
         assert_eq!(v.color, Color::default());
         assert_eq!(v.dovi, None);
         assert!(v.default);
+        // `(und)` dil sayılmaz; `(eng)` korunacak dil.
+        assert_eq!(v.language, None);
         let a = p.audio().unwrap();
         assert_eq!(a.index, 1);
+        assert_eq!(a.language.as_deref(), Some("eng"));
         assert_eq!(a.codec, "aac");
         assert_eq!(a.channels, Some(6));
         assert_eq!(a.sample_fmt.as_deref(), Some("fltp"));

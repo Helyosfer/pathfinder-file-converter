@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Pathfinder! This project is maint
 
 Before proposing or implementing changes, keep these invariants in mind:
 
-1. **Offline by design:** Never add telemetry, crash reporting, background update checks, remote fonts, or HTTP client crates (`reqwest`, `ureq`, `hyper`, etc.) to the application workspace.
+1. **Local by design:** Never add telemetry, crash reporting, background update checks, or remote fonts. The only network code is the optional component download (`src-tauri/src/components/net.rs`): it runs in the separate `--pf-component` process, only after the user confirms, and only against the pinned host. Do not use HTTP client crates (`reqwest`, `ureq`, `hyper`, etc.) anywhere else; a test enforces this. Never bundle or mirror Cisco's OpenH264 binary.
 2. **Bundled converters:** Users must never be asked to install FFmpeg, LAME, or external CLI tools.
 3. **Source safety:** Never modify input files, never overwrite existing outputs, and always clean up partial temporary files on failure, timeout, or cancellation.
 4. **Worker isolation:** Untrusted file decoding/encoding runs inside `--pf-worker` subprocesses, never directly inside the main UI process.
@@ -43,7 +43,7 @@ By submitting a contribution, you agree that your contribution is dual-licensed 
 
 # Katkıda Bulunma (Özet)
 
-- Uygulamaya otomatik ağ erişimi, telemetri veya HTTP istemcisi eklemeyin.
+- Uygulamaya otomatik ağ erişimi ya da telemetri eklemeyin. Ağa çıkan tek kod isteğe bağlı bileşen indirmesidir (`components/net.rs`, ayrı süreç, kullanıcı onayıyla, sabit adres); HTTP istemcisini başka yerde kullanmayın. Cisco'nun OpenH264 ikilisini pakete ya da depoya koymayın.
 - Her hata düzeltmesi ve davranış değişikliği için önce başarısız olan en küçük testi yazın; testlerde yalnızca sentetik, kişisel meta veri içermeyen örnek dosyalar kullanın.
 - Arayüz metinlerini `src/i18n/tr.json` ve `src/i18n/en.json` dosyalarında birlikte güncelleyin.
 - Bağımlılık değiştiğinde `python3 scripts/gen-licenses.py --write` çalıştırın.

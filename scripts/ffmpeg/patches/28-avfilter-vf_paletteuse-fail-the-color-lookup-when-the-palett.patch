@@ -1,0 +1,52 @@
+From 846435084de501904fa897d780a4f8a3f05a665f Mon Sep 17 00:00:00 2001
+From: Michael Niedermayer
+Date: Sat, 28 Nov 2026 05:41:48 +0100
+Subject: [PATCH] avfilter/vf_paletteuse: fail the color lookup when the
+ palette has no opaque color
+
+Fixes: stack overflow
+Fixes: HdA7HwA9UsTp
+Fixes: AISLE-2026-0166-00050
+Fixes: ANT-2026-83IMV43K
+
+Found-by: Joshua Rogers (AISLE)
+Found-by: Anthropic's OSS Scanner
+
+Stack overflow Replicated through UnModified FFmpeg with ASAN
+
+diff --git a/libavfilter/vf_paletteuse.c b/libavfilter/vf_paletteuse.c
+index 93e117f7d011beca603bd17396137349fd16a67a..b0c5645014b3e1ff9445dab0ee1d827df5835241 100644
+--- a/libavfilter/vf_paletteuse.c
++++ b/libavfilter/vf_paletteuse.c
+@@ -93,6 +93,7 @@ typedef struct PaletteUseContext {
+     uint32_t palette[AVPALETTE_COUNT];
+     int transparency_index; /* index in the palette of transparency. -1 if there is no transparency in the palette. */
+     int trans_thresh;
++    int map_empty;
+     int palette_loaded;
+     int dither;
+     int new;
+@@ -257,6 +258,11 @@ static av_always_inline int color_get(PaletteUseContext *s, uint32_t color)
+             return e->pal_entry;
+     }
+ 
++    if (s->map_empty) {
++        av_log(s, AV_LOG_ERROR, "The palette has no opaque color\n");
++        return AVERROR(EINVAL);
++    }
++
+     e = av_dynarray2_add((void**)&node->entries, &node->nb_entries,
+                          sizeof(*node->entries), NULL);
+     if (!e)
+@@ -672,9 +678,9 @@ static void load_colormap(PaletteUseContext *s)
+     box.min[0] = box.min[1] = box.min[2] = -0xffff;
+     box.max[0] = box.max[1] = box.max[2] = 0xffff;
+ 
+-    colormap_insert(s->map, color_used, &nb_used, s->palette, s->trans_thresh, &box);
++    s->map_empty = colormap_insert(s->map, color_used, &nb_used, s->palette, s->trans_thresh, &box) < 0;
+ 
+-    if (s->dot_filename)
++    if (s->dot_filename && !s->map_empty)
+         disp_tree(s->map, s->dot_filename);
+ }
+ 

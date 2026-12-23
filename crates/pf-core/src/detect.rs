@@ -453,6 +453,7 @@ mod tests {
         assert_eq!(detect(&e), Err(DetectError::Empty));
     }
 
+    #[cfg(unix)]
     #[test]
     fn unreadable_file() {
         use std::os::unix::fs::PermissionsExt;

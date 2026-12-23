@@ -11,6 +11,9 @@ thiserror.workspace = true
 serde.workspace = true
 # Bütün dönüştürücüler programın içine derlenir; kullanıcının ayrıca bir şey kurması gerekmez.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "ico", "webp", "avif"] }
+# AVIF kodlayıcısı (`image` üzerinden kullanılır). Doğrudan yazılma nedeni yalnızca özellikleri: `image`
+# onu `asm` ve `threading` kapalı alır; 24 MP'de 28 sn yerine 2,4 sn, çıktı bayt bayt aynı.
+ravif = { version = "0.13", default-features = false, features = ["asm", "threading"] }
 webp = { version = "0.3", default-features = false }
 resvg = "0.45"
 svg2pdf = "0.13"
@@ -71,16 +74,33 @@ mozjpeg = "0.10"
 # Algısal kalite ölçüsü SSIMULACRA2 (BSD); rust-av'ın ssimulacra2 paketinden 11 kat hızlı.
 fast-ssim2 = { version = "0.10", features = ["rayon"] }
 rayon = "1"
+# İsteğe bağlı OpenH264 bileşeninin SHA-256 denetimi (src/openh264.rs). RustCrypto, MIT/Apache;
+# lopdf üzerinden zaten ağaçta.
+sha2 = "0.11"
 
 # Video: ffmpeg alt süreci, onu başlatan iş parçacığı ölünce ölsün (PR_SET_PDEATHSIG).
 # rustix zaten ağaçta (src-tauri ve tempfile üzerinden); yeni paket eklenmez.
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["process"] }
 
-# LAME paylaşımlı kütüphanesini (`libmp3lame.so.0`) çalışma zamanında `dlopen` ile yüklemek için.
+# LAME paylaşımlı kütüphanesini (`libmp3lame.so.0`) çalışma zamanında `dlopen` ile yüklemek ve
+# OpenH264 bileşenini mühürlü memfd'ye koymak (memfd_create, fcntl) için.
 # `libc` zaten çalışma alanı kilit dosyasında mevcut.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Windows: iş nesnesi (alt süreçler uygulamayla birlikte bitsin), kart adları, bellek, dosya kimliği
+# (src/win.rs). Microsoft'un kendi bağlamaları (MIT/Apache); Tauri üzerinden zaten ağaçta.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 moxcms = "0.8"

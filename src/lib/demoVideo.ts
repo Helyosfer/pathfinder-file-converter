@@ -43,6 +43,11 @@ export interface PlanOptions {
   speed?: number;
   /** Video desteği kurulu değil (`?videosuz`). */
   missing?: boolean;
+  /**
+   * İsteğe bağlı OpenH264 bileşeni kurulu ve açık değil: H.264'e kodlama gereken MP4/MOV/MKV işleri
+   * gerçek motor gibi ffmpeg'i hiç çalıştırmadan `needsH264` ile biter.
+   */
+  noH264?: boolean;
 }
 
 const VIDEO_EXT = ['mp4', 'mov', 'mkv', 'webm', 'avi'];
@@ -146,6 +151,7 @@ export function videoPlan(src: DemoVideo, to: Format, opts: PlanOptions = {}): V
   } else {
     const encode = !copiesVideo(src.video, to);
     if (encode && src.dolby5) return fail('hdr');
+    if (encode && opts.noH264 && (to === 'mp4' || to === 'mov' || to === 'mkv')) return fail('needsH264');
     const audioMs = copiesAudio(src.audio, to) ? 0 : 15 * sec;
     main = encode
       ? [

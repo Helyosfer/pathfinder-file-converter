@@ -4,8 +4,8 @@
 
 ## Why Pathfinder?
 
-- **100% local & offline by design:** Pathfinder never connects to the internet on its own. There is no telemetry, no crash uploader, no background update check, and no HTTP client crate in the application workspace. The links in *Settings → About & support* only open your system browser when you explicitly click them.
-- **Bundled converters:** Every decoder and encoder ships with the package (`pathfinder`, `pf-ffmpeg`, and `libmp3lame.so.0`). You do not need to install FFmpeg, ImageMagick, or LAME separately.
+- **Local by design:** Your files stay on your computer. Conversions run locally. There is no telemetry, no crash uploader, and no background update check. Optional video components are downloaded from the official provider only when you ask. The links in *Settings → About & support* only open your browser when you click them.
+- **Bundled converters:** The converters ship with the package (`pathfinder`, `pf-ffmpeg`, and `libmp3lame.so.0`). You do not need to install FFmpeg, ImageMagick, or LAME separately. Some MP4 conversions need Cisco's free OpenH264 component; you can download it in *Settings*.
 - **Process isolation & source safety:** Every conversion runs in an isolated worker process (`--pf-worker`) with idle timeouts and cleanup on crash or cancellation. Source files are never modified, existing outputs are never overwritten, and incomplete temporary files are cleaned up.
 - **Bilingual UI:** Full English and Turkish interface (`en` / `tr`) with instant switching and persistent settings.
 
@@ -14,9 +14,9 @@
 
 | Platform | Status | Notes |
 |---|---|---|
-| **Linux (`x86_64`)** | **Primary target (v0.1.0 pre-release)** | Tauri 2 + WebKitGTK (`libwebkit2gtk-4.1`), built on Ubuntu 22.04 (`glibc >= 2.35`). Planned release formats: `.tar.gz`, `AppImage`, and `.deb`. |
-| **Windows (`x86_64`)** | Planned (post-v0.1) | Not included in v0.1.0. Initial Windows releases will be unsigned. |
-| **macOS** | Not scheduled yet | Community contributions welcome after Windows. |
+| **Linux (`x86_64`)** | **Supported (v0.1.0)** | Tauri 2 + WebKitGTK (`libwebkit2gtk-4.1`), built on Ubuntu 22.04 (`glibc >= 2.35`). Packages: `.tar.gz`, `AppImage`, and `.deb`. |
+| **Windows (`x86_64`)** | Preview (v0.1.0) | Unsigned installer and portable ZIP. Tested on Windows 11 with an NVIDIA card; see [Windows preview](#windows). |
+| **macOS** | Not scheduled yet | Community contributions welcome. |
 
 ## Supported Formats & Capabilities
 
@@ -27,31 +27,35 @@
 | **Images** | PNG, JPEG, WebP, GIF, BMP, TIFF, ICO, AVIF, HEIC/HEIF (8/10/12-bit), JPEG XL (JXL) | PNG, JPEG, WebP, GIF, BMP, TIFF, ICO, AVIF, PDF | Target file size compression ("at most N MB"), transparency preservation, ICC/nclx → sRGB, PQ/HLG HDR → SDR tone mapping |
 | **Vector** | SVG | PNG, JPEG, WebP, ICO, PDF (vector) | Resolution-aware rasterization & vector PDF export |
 | **PDF** | PDF | PNG, JPEG, WebP (per-page folder) | Scanned PDF size reduction (120 dpi floor; preserves selectable/OCR text, vectors, bookmarks; rejects digitally signed or encrypted PDFs to avoid breaking them) |
-| **Audio** | MP3, WAV, FLAC, OGG (Vorbis/Opus), M4A/AAC, WhatsApp Opus voice notes | MP3, WAV, FLAC, OGG, M4A | Metadata tags & cover art transfer; VBR `-V 2` MP3 with Xing/Info gapless frame & ID3v2.3 via dynamically loaded LAME 4.1 |
+| **Audio** | MP3, WAV, FLAC, OGG (Vorbis/Opus), M4A/AAC, WhatsApp Opus voice notes | MP3, WAV, FLAC, OGG, M4A | Tags & cover art transferred only when *Keep location and device info* is on (advanced mode); VBR `-V 2` MP3 with Xing/Info gapless frame & ID3v2.3 via dynamically loaded LAME 4.1 |
 | **Video** | MP4, MOV, MKV, WebM, AVI | MP4 (H.264), MOV, MKV, WebM (VP9+Opus), AVI, GIF, MP3, WAV, M4A, FLAC, OGG | Fast stream copy when codecs are container-compatible; optional H.264 GPU acceleration; HDR (PQ/HLG, Dolby Vision 8.x/7 base layer) → SDR BT.709 tone mapping |
 | **Office** | — | — | Deferred to V2 (DOCX/XLSX/PPTX are not converted in v0.1) |
 
 ### Conditional Features & Known Limitations
 
 - **Stream copy vs. re-encoding:** Compatible H.264/HEVC streams moving between MP4/MOV/MKV are remuxed without quality loss when possible; incompatible streams (e.g., MPEG-4 Part 2 or HDR requiring SDR tone mapping) are re-encoded.
-- **GPU video acceleration (H.264):** Supported in *Settings → Performance → GPU acceleration (video)* with `Automatic` / `On` / `Off` modes. On Linux, Pathfinder probes hardware encoders in order **`NVENC → VAAPI → Vulkan → CPU`**, excludes software Vulkan devices, limits active hardware encoding to one GPU slot at a time (concurrent batch items run on CPU in parallel), and silently falls back to CPU (`libopenh264`) if drivers are absent or a hardware encode fails mid-stream. WebM (VP9), AVI, and GIF always run on CPU.
+- **GPU video acceleration (H.264):** Supported in *Settings → Performance → GPU acceleration (video)* with `Automatic` / `On` / `Off` modes. On Linux, Pathfinder probes hardware encoders in order **`NVENC → VAAPI → Vulkan → CPU`**, excludes software Vulkan devices and encodes one video at a time on the GPU. Other videos run on the CPU in parallel if Cisco's OpenH264 component is installed; without it they wait for the GPU and start on their own. `Automatic` uses the GPU for demanding videos, when the CPU is slow, or when the component is not installed. Pathfinder falls back to the CPU encoder (Cisco's OpenH264 component, if installed) if drivers are absent or a hardware encode fails mid-stream. WebM (VP9), AVI, and GIF always run on CPU.
+- **H.264 on the CPU (MP4):** Encoding H.264 without a GPU uses Cisco's OpenH264 component. It is not included in the package; you can download it from Cisco in *Settings → Optional components* (about 0.6 MB, once). You can turn it off or remove it at any time. Stream copy, WebM, GIF, AVI, audio, and image conversions do not need it. *OpenH264 Video Codec provided by Cisco Systems, Inc.*
 - **HDR & color:** 10-bit PQ/HLG images and video are tone-mapped to SDR BT.709 / sRGB. Dolby Vision Profile 5 (proprietary IPTPQc2 without SDR/HDR10 base layer) is not supported.
 - **PDF compression:** Targets scanned page images only (`120 dpi` minimum floor with quality floor `>= 50`). Purely vector/text PDFs that cannot shrink to the requested byte limit return a clear `cannotReach` error without modifying the source. Digitally signed (`signed`) and encrypted (`encrypted`) PDFs are rejected intentionally.
 - **Window minimum size:** Minimum window dimensions are `520 × 420` CSS px (`tauri.conf.json`).
-- **Unsigned packages & provenance:** v0.1.0 Linux packages are **not** code-signed or PGP-signed. `SHA256SUMS.txt` verifies file integrity against corruption, not cryptographic publisher identity. Signed releases (GitHub Artifact Attestations / Cosign or release PGP signatures) are planned for a future release.
+- **Unsigned packages & provenance:** v0.1.0 packages are **not** code-signed or PGP-signed. `SHA256SUMS.txt` verifies file integrity against corruption, not cryptographic publisher identity. Signed releases (GitHub Artifact Attestations / Cosign or release PGP signatures) are planned for a future release.
 
 ## Installation (Linux `x86_64`, `glibc >= 2.35`)
 
-> **Release status:** Pre-release (`v0.1.0` candidate). Prebuilt packages are not published yet; until the first GitHub Release is published, build from source below. The installation steps below apply once `v0.1.0` packages are published.
+Download the packages from the [v0.1.0 release](https://github.com/Helyosfer/pathfinder-file-converter/releases/tag/v0.1.0).
+
+<a id="requirements"></a>
 
 ### Bundled vs. System Runtime Libraries
 
-- **Bundled in every package:** `pathfinder`, `pf-ffmpeg`, `libmp3lame.so.0`, collected notices (`licenses/app/`, `licenses/ffmpeg/`, `licenses/lame/`, plus `licenses/appimage/` in the AppImage), `THIRD_PARTY_LICENSES.md`, and `SOURCE-OFFER.txt`.
+- **Bundled in every package:** `pathfinder`, `pf-ffmpeg`, `libmp3lame.so.0`, collected notices (`licenses/app/`, `licenses/ffmpeg/`, `licenses/lame/`, `licenses/openh264/`, plus `licenses/appimage/` in the AppImage), `THIRD_PARTY_LICENSES.md`, and `SOURCE-OFFER.txt`.
+- **Optional, not bundled:** Cisco's OpenH264 component for H.264 CPU encoding (downloaded from Cisco in *Settings* only if you ask).
 - **Required from your Linux OS (not bundled):** `glibc >= 2.35`, `libgtk-3`, `libwebkit2gtk-4.1`, and standard desktop libraries (preinstalled on most GTK desktops; resolved automatically by `.deb`). Direct `AppImage` mounting additionally requires FUSE 3 (`/dev/fuse` + `fusermount3`); without FUSE, use `--appimage-extract-and-run`.
 
 ### 1. Verify Checksums
 
-Once published on the Releases page, download the package and `SHA256SUMS.txt` and check file integrity:
+Download the package and `SHA256SUMS.txt` and check file integrity:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS.txt
@@ -100,6 +104,17 @@ tar -xzf pathfinder-0.1.0-linux-x86_64.tar.gz
 ```
 
 Keep `pathfinder`, `pf-ffmpeg`, and `libmp3lame.so.0` in the same directory. To upgrade or uninstall, replace or remove the extracted folder.
+
+<a id="windows"></a>
+
+## Windows Preview (`x64`)
+
+- **Files:** `Pathfinder-0.1.0-windows-x64-setup.exe` installs for the current user without administrator rights. `Pathfinder-0.1.0-windows-x64-portable.zip` runs from its folder.
+- **Unsigned:** Windows may warn about an unknown publisher. Compare the SHA-256 value first: `Get-FileHash .\Pathfinder-0.1.0-windows-x64-setup.exe`.
+- **Smart App Control:** If it is on in Windows 11, an unsigned app may not run, and Windows does not let you allow a single app. We do not recommend turning it off.
+- **WebView2:** The interface uses Microsoft's WebView2 runtime, which is part of Windows 11. If it is missing, the installer downloads it from Microsoft; the portable ZIP does not.
+- **H.264:** Uses NVENC or Vulkan on the graphics card, otherwise the encoder that is part of Windows. Cisco's OpenH264 component is not used. If the card is busy, other videos run on the CPU. Windows "N" editions need Microsoft's Media Feature Pack.
+- **Not tested yet:** Windows 10, AMD and Intel graphics cards, "N" editions, and computers without WebView2.
 
 <a id="build"></a>
 
@@ -166,26 +181,29 @@ src/                  React 19 + TypeScript + Tailwind v4 frontend (i18n: en, tr
 scripts/              Reproducible pf-ffmpeg & LAME 4.1 builds, license generator, check.sh, Linux packager
 ```
 
-- **Dependency & license hygiene:** Whenever Rust (`Cargo.lock`) or npm (`package-lock.json`) dependencies change, run `python3 scripts/gen-licenses.py --write`. Local checks fail if `THIRD_PARTY_LICENSES.md` is stale.
-- **Benchmarking:** Keep large temporary videos and outputs on RAM (`tmpfs`, e.g., `/dev/shm/pf/`) to avoid SSD wear, run warmups plus repeated trials, and separate worker RSS, `pf-ffmpeg` RSS, combined concurrent RSS, and VRAM.
+- **Dependency & license hygiene:** Whenever Rust (`Cargo.lock`) or npm (`package-lock.json`) dependencies change, run `python3 scripts/gen-licenses.py --write`. CI fails if `THIRD_PARTY_LICENSES.md` is stale.
+- **Benchmarking:** Keep large temporary videos and outputs on RAM (`tmpfs`, e.g., `/dev/shm/`) to avoid SSD wear, run warmups plus repeated trials, and separate worker RSS, `pf-ffmpeg` RSS, combined concurrent RSS, and VRAM.
 
 ## Security & Privacy
 
-- Offline by design: `default-src 'self'`, `connect-src ipc: http://ipc.localhost`, zero HTTP client crates in workspace manifests, and WebView does not hold `opener:allow-open-url`.
+- Your files stay on your computer. The WebView is restricted (`default-src 'self'`, `connect-src ipc: http://ipc.localhost`) and does not hold `opener:allow-open-url`.
+- The only network code downloads Cisco's OpenH264 component on Linux, in a separate process, only from `ciscobinary.openh264.org`, and only after you confirm. The UI process, conversion workers, and `pf-ffmpeg` never use the network.
 - `pf-ffmpeg` is compiled with `--disable-network` and only `file` / `pipe` protocols enabled.
+- **Metadata is removed by default.** Unless you turn on *Keep location and device info* (advanced mode), outputs carry none of: photo EXIF (GPS location, camera/phone model, capture date, embedded thumbnail), XMP and IPTC; PNG/WebP text chunks; video container and per-stream tags (location, device, dates, titles, handler names, timecode); audio tags and cover art; PDF document info, XMP and the EXIF of embedded JPEGs when compressing a PDF. Technical fields needed for correct playback or display stay (orientation is applied to the pixels, colour profile converted to sRGB, audio channel layout, stream language, chapter times and titles). This is not anonymisation: what is visible or audible in the content itself is not changed.
 - See [SECURITY.md](../SECURITY.md) for reporting vulnerabilities privately.
 
 ## Contributing & Roadmap
 
 - Contributions are welcome! Read [CONTRIBUTING.md](../CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md).
-- See [CHANGELOG.md](../CHANGELOG.md) for release history and [ROADMAP.md](../ROADMAP.md) for upcoming plans (Windows `x86_64`, Flatpak/AUR/winget, Office V2).
+- See [CHANGELOG.md](../CHANGELOG.md) for release history and [ROADMAP.md](../ROADMAP.md) for upcoming plans (Flatpak/AUR/winget, Office V2).
 
 ## Licensing
 
 - **Pathfinder source code:** Dual-licensed under **MIT** ([LICENSE-MIT](../LICENSE-MIT)) or **Apache-2.0** ([LICENSE-APACHE](../LICENSE-APACHE)), at your option.
-- **Main `pathfinder` binary:** Contains zero GPL/AGPL dependencies and zero statically linked LGPL code. Statically linked Rust crates (including 21 `MPL-2.0` Linux runtime crates) and bundled frontend packages (React, React DOM, IBM Plex Sans under `OFL-1.1`, i18next, Tauri packages) are indexed in `licenses/app/INDEX.md`. Entries marked SPDX metadata only still require review before binary distribution.
+- **Main `pathfinder` binary:** Contains zero GPL/AGPL dependencies and zero statically linked LGPL code. Statically linked Rust crates (including 21 `MPL-2.0` Linux runtime crates) and bundled frontend packages (React, React DOM, IBM Plex Sans under `OFL-1.1`, i18next, Tauri packages) are indexed in `licenses/app/INDEX.md`.
 - **Bundled sidecar, shared library & AppImage runtime:**
-  - `pf-ffmpeg` (standalone sidecar process): built from unmodified FFmpeg 9.1 (**LGPL-2.1-or-later**, without `--enable-gpl` or `--enable-nonfree`) and BSD/MIT/Zlib codec libraries. See [docs/ffmpeg.md](../docs/ffmpeg.md) and `licenses/ffmpeg/buildconf.txt` in binary packages. Note: OpenH264 source code is **BSD-2-Clause**, but Cisco's H.264 patent license applies only to Cisco-distributed binaries, not source-compiled static builds; binary distribution requires separate H.264 patent evaluation.
+  - `pf-ffmpeg` (standalone sidecar process): built from FFmpeg 9.1 with 29 fixes from the FFmpeg project that are not in a release yet ([`scripts/ffmpeg/patches`](../scripts/ffmpeg/patches); **LGPL-2.1-or-later**, without `--enable-gpl` or `--enable-nonfree`) and BSD/MIT/Zlib codec libraries. See [docs/ffmpeg.md](ffmpeg.md) and `licenses/ffmpeg/buildconf.txt` in binary packages. `pf-ffmpeg` contains no OpenH264 code: only the OpenH264 C API headers (**BSD-2-Clause**) are compiled into Pathfinder's own small loader.
+  - Cisco's OpenH264 binary (optional, **not distributed**): downloaded by you, from Cisco, in *Settings*. Cisco's [binary license](https://www.openh264.org/BINARY_LICENSE.txt) applies to it (full text in the app and in `licenses/openh264/`). Cisco's H.264 patent license covers only Cisco's binary; see [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) for the other formats.
   - `libmp3lame.so.0` (dynamically loaded shared library via `dlopen`): built from unmodified LAME 4.1 (**LGPL-2.0-or-later**); users can replace it with any compatible build.
   - `AppImage` runtime: AppImage `type2-runtime` 20251108 (**MIT**, `Copyright (c) 2004-23 probonopd`) statically linked with `libfuse 3.15.0` (**LGPL-2.1-only**), `squashfuse 0.5.2` (`BSD-2-Clause`), `musl 1.2.5` (`MIT`), `zstd` (`BSD-3-Clause`), `zlib 1.4` (`Zlib`), and `mimalloc` (`MIT`). Full verbatim notices ship under `licenses/appimage/`.
 - **Corresponding source & offline rebuilds:** Binary packages are accompanied by `pathfinder-0.1.0-corresponding-source.tar.gz` (pinned FFmpeg 9.1, LAME 4.1, codec/header tarballs with GPG signatures, AppImage `type2-runtime` + `libfuse 3.15.0` + `squashfuse 0.5.2` sources, and all 21 Linux runtime `MPL-2.0` `.crate` archives) supporting offline FFmpeg and LAME builds via `PF_OFFLINE=1`. The upstream AppImage runtime build requires network access.

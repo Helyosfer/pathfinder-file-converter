@@ -4,7 +4,12 @@ import { api, type Format, type GpuStatus, type HwVideo, type Kind, type Lang, t
 import { Button } from '../../ui/Button';
 import { CloseIcon, FolderIcon, PlusIcon, RefreshIcon, TrashIcon } from '../../ui/icons';
 import { Segmented, Switch } from '../../ui/Segmented';
+import { LicenseDialog } from '../components/Openh264Dialogs';
+import { Openh264Settings } from '../components/Openh264Settings';
+import type { Openh264 } from '../components/openh264';
+import { isWindows } from '../../lib/platform';
 import { formatSize, MB, parseMb } from '../convert/format';
+import { incompatibleImageTarget } from '../convert/store';
 import { ScanSummary } from './ScanSummary';
 import { compressSecondsFor, formatLabel, jobsFor, KINDS, newProfile, PROFILE_TARGETS, shortPath } from './settings';
 
@@ -14,11 +19,16 @@ type Level = 'low' | 'medium' | 'high';
 export function SettingsPanel({
   settings,
   save,
+  saveAlert,
+  h264,
   onClose,
   focusProfiles = false,
 }: {
   settings: Settings;
   save: (f: (s: Settings) => Settings) => void;
+  saveAlert: ReactNode;
+  /** İsteğe bağlı OpenH264 bileşeni (uygulama düzeyinde paylaşılır). */
+  h264: Openh264;
   onClose: () => void;
   /** "Profilleri yönet"ten açıldıysa profiller bölümüne kaydırılır. */
   focusProfiles?: boolean;
@@ -40,6 +50,10 @@ export function SettingsPanel({
 
   const [gpu, setGpu] = useState<GpuStatus | null>(null);
   const [version, setVersion] = useState<string | null>(null);
+  const [ciscoLicense, setCiscoLicense] = useState(false);
+  const refreshH264 = h264.refresh;
+  // Bileşen durumu: ağa çıkmaz. İndirme asla burada başlamaz.
+  useEffect(() => void refreshH264(), [refreshH264]);
   useEffect(() => {
     let disposed = false;
     api.gpuStatus().then(
@@ -112,6 +126,7 @@ export function SettingsPanel({
             <CloseIcon />
           </Button>
         </header>
+        {saveAlert}
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
           <Group title={t('settings.language')}>
@@ -199,10 +214,10 @@ export function SettingsPanel({
               onChange={(hwVideo) => save((s) => ({ ...s, hwVideo }))}
             />
             <p role="status" className="mt-2 text-xs break-words text-text-2">
-              {!gpu ? t('settings.gpu.checking') : !gpu.available ? t('settings.gpu.missing') :
+              {!gpu ? t('settings.gpu.checking') : gpu.busy ? t('settings.gpu.busy') : !gpu.available ? t('settings.gpu.missing') :
                 t('settings.gpu.available', { name: gpuName.length === 2 ? `${gpuName[0]} (${gpuName[1]})` : gpuName[0] || 'GPU' })}
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-text-3">{t('settings.gpu.hint')}</p>
+            <p className="mt-1 text-xs leading-relaxed text-text-3">{t(isWindows() ? 'settings.gpu.hintWindows' : 'settings.gpu.hint')}</p>
           </Group>
 
           <Group
@@ -263,6 +278,15 @@ export function SettingsPanel({
             )}
           </Group>
 
+          {!isWindows() && (
+            <section aria-labelledby="components-title" className="mb-6 border-b border-line pb-6">
+              <h3 id="components-title" className="mb-2.5 text-[13px] font-semibold tracking-wide text-text">
+                {t('components.title')}
+              </h3>
+              <Openh264Settings h264={h264} />
+            </section>
+          )}
+
           <section ref={profilesRef} className="pt-1">
             <div className="mb-1 flex items-center">
               <h3 className="text-[13px] font-semibold tracking-wide text-text">{t('settings.profiles.title')}</h3>
@@ -305,7 +329,13 @@ export function SettingsPanel({
               <Button variant="ghost" className="h-8 text-xs" onClick={() => void api.openSupportLink('licenses')}>
                 {t('settings.about.licenses')}
               </Button>
+              {!isWindows() && (
+                <Button variant="ghost" className="h-8 text-xs" onClick={() => setCiscoLicense(true)}>
+                  {t('settings.about.openh264License')}
+                </Button>
+              )}
             </div>
+            {ciscoLicense && <LicenseDialog onClose={() => setCiscoLicense(false)} />}
           </section>
         </div>
       </div>
@@ -382,10 +412,13 @@ function ProfileEditor({
 }) {
   const { t, i18n } = useTranslation();
   const [name, setName] = useState(profile.name);
-  const mbText = (b: number | null) =>
-    b ? new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 }).format(b / MB) : '';
-  const [mb, setMb] = useState(mbText(profile.maxBytes));
+  const [draftMb, setDraftMb] = useState<string | null>(null);
+  // 1 bayt = 0,000001 MB. Gruplama ayracı ondalık ayracıyla karışabilir.
+  const mb = draftMb ?? (profile.maxBytes === null
+    ? ''
+    : new Intl.NumberFormat(i18n.language, { useGrouping: false, maximumFractionDigits: 6 }).format(profile.maxBytes / MB));
   const [badMb, setBadMb] = useState(false);
+  const incompatible = incompatibleImageTarget(profile);
   useEffect(() => setName(profile.name), [profile.name]);
 
   const commitName = () => {
@@ -394,14 +427,12 @@ function ProfileEditor({
     if (n !== profile.name) onChange((p) => ({ ...p, name: n }));
   };
   const commitMb = () => {
-    if (mb.trim() === '') {
-      setBadMb(false);
-      if (profile.maxBytes !== null) onChange((p) => ({ ...p, maxBytes: null }));
-      return;
-    }
-    const v = parseMb(mb);
-    setBadMb(v === null);
-    if (v !== null && v !== profile.maxBytes) onChange((p) => ({ ...p, maxBytes: v }));
+    if (draftMb === null) return;
+    const empty = draftMb.trim() === '';
+    const maxBytes = empty ? null : parseMb(draftMb);
+    if (!empty && maxBytes === null) return setBadMb(true);
+    setDraftMb(null);
+    if (maxBytes !== profile.maxBytes) onChange((p) => ({ ...p, maxBytes }));
   };
   const setTarget = (kind: Kind, f: Format | '') =>
     onChange((p) => {
@@ -463,7 +494,7 @@ function ProfileEditor({
               placeholder={t('settings.profiles.noLimit')}
               aria-invalid={badMb}
               onChange={(e) => {
-                setMb(e.target.value);
+                setDraftMb(e.target.value);
                 setBadMb(false);
               }}
               onBlur={commitMb}
@@ -478,7 +509,12 @@ function ProfileEditor({
             {t('settings.profiles.badSize')}
           </p>
         )}
-        {profile.maxBytes && !badMb && (
+        {incompatible && (
+          <p role="alert" className="col-start-2 text-xs text-danger">
+            {t('settings.profiles.incompatibleTarget', { format: formatLabel(incompatible) })}
+          </p>
+        )}
+        {profile.maxBytes && !badMb && !incompatible && (
           <p className="col-start-2 text-xs text-text-3">
             {t('settings.profiles.maxSizeHint', { limit: formatSize(profile.maxBytes, i18n.language) })}
           </p>

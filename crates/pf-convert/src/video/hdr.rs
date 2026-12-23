@@ -364,6 +364,7 @@ fn measure_peak(
             stdin: None,
             range: (0.05, 0.1),
             duration,
+            h264: None,
         },
         rep,
     )?;
@@ -478,6 +479,7 @@ mod tests {
             codec: "hevc".into(),
             attached_pic: false,
             default: true,
+            language: None,
             width: Some(1920),
             height: Some(1080),
             fps: Some(25.0),

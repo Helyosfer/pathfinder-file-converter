@@ -13,6 +13,9 @@
 // - adres parametreleri: `?hiz=4` video işlerini dört kat hızlandırır, `?videosuz` video desteği
 //   kurulu değilmiş gibi `missingComponent` döner,
 // - işler gerçek arka uç gibi ayarlardaki iş sayısı kadar aynı anda çalışır, gerisi sırada bekler,
+// - OpenH264 bileşeni bellekte taklit edilir (ağ yok): indirme ~4 sn sürer ve iptal edilebilir;
+//   `?h264=hata` indirmeyi `network` ile, `?h264=bozuk` kurulu ama bozuk başlatır; bileşen kurulu
+//   ve açık değilken H.264'e kodlama gereken işler (ör. `klip.webm` → MP4) `needsH264` ile biter,
 // - ayarlar localStorage'da tutulur; adres `?sifirla` ile açılırsa silinir (ilk açılış yeniden görünür).
 import type {
   Api,
@@ -22,13 +25,16 @@ import type {
   Format,
   JobResult,
   Kind,
+  Openh264Status,
   Settings,
   Suggestion,
   SystemScan,
 } from './ipc';
 import { demoVideoOf, progressAt, totalMs, videoPlan, type Step } from './demoVideo';
+import openh264LicenseText from '../../src-tauri/licenses/openh264-BINARY_LICENSE.txt?raw';
 
 export type { DropEvent, FileInfo, Format, JobResult, Kind, Suggestion, SupportLink } from './ipc';
+export { OPENH264_NOTICE } from './openh264Notice';
 
 const LABEL: Partial<Record<Format, string>> = { jpeg: 'JPG' };
 const label = (f: Format) => LABEL[f] ?? f.toUpperCase();
@@ -315,6 +321,47 @@ function validate(s: Settings): Settings {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// --- OpenH264 bileşeni (taklit; ağ yok) ---
+
+const h264Mode = new URLSearchParams(location.search).get('h264');
+const h264: Openh264Status = {
+  state: h264Mode === 'bozuk' ? 'broken' : 'notInstalled',
+  enabled: false,
+  version: null,
+  availableVersion: '2.7.0',
+  lastError: null,
+};
+let h264Cancel: (() => void) | null = null;
+const h264Snapshot = () => ({ ...h264 });
+
+async function demoH264Download(onProgress: (p: number) => void): Promise<Openh264Status> {
+  if (h264.state === 'downloading') throw 'busy';
+  const before = h264.state;
+  h264.state = 'downloading';
+  let cancelled = false;
+  h264Cancel = () => (cancelled = true);
+  try {
+    for (let i = 0; i <= 40; i++) {
+      if (cancelled) {
+        h264.state = before;
+        h264.lastError = 'cancelled';
+        throw 'cancelled';
+      }
+      onProgress(i / 40);
+      if (h264Mode === 'hata' && i === 12) {
+        h264.state = before;
+        h264.lastError = 'network';
+        throw 'network';
+      }
+      await wait(100);
+    }
+    Object.assign(h264, { state: 'installed', enabled: true, version: '2.7.0', lastError: null });
+    return h264Snapshot();
+  } finally {
+    h264Cancel = null;
+  }
+}
+
 export const api: Api = {
   inspect: async (paths) => paths.map(info),
 
@@ -330,7 +377,8 @@ export const api: Api = {
     const video = demoVideoOf(fileName(path));
     if (video) {
       const missing = videoMissing || fileName(path).includes('videosuz');
-      const plan = videoPlan(video, target, { speed: videoSpeed, missing });
+      const noH264 = !(h264.state === 'installed' && h264.enabled);
+      const plan = videoPlan(video, target, { speed: videoSpeed, missing, noH264 });
       return timeline<JobResult>(id, onProgress, plan.steps, () => (plan.error ? { error: plan.error } : finish()));
     }
     return timeline<JobResult>(id, onProgress, quick(1), finish, 180);
@@ -418,6 +466,26 @@ export const api: Api = {
   reveal: async (path) => console.info('[demo] klasörde göster:', path),
 
   appVersion: async () => '0.1.0',
+
+  openh264Status: async () => h264Snapshot(),
+
+  openh264Download: demoH264Download,
+
+  openh264Cancel: async () => h264Cancel?.(),
+
+  async openh264SetEnabled(enabled) {
+    if (enabled && h264.state !== 'installed') throw 'notInstalled';
+    h264.enabled = enabled;
+    return h264Snapshot();
+  },
+
+  async openh264Remove() {
+    if (h264.state === 'downloading') throw 'busy';
+    Object.assign(h264, { state: 'notInstalled', enabled: false, version: null });
+    return h264Snapshot();
+  },
+
+  openh264License: async () => openh264LicenseText,
 
   openSupportLink: async (kind) => console.info('[demo] destek bağlantısı:', kind),
 

@@ -11,7 +11,9 @@
 //! `dlopen` / `LoadLibraryW` ile yüklenir; bulunamazsa yalnızca MP3 hedefi `MissingComponent`
 //! döner, uygulamanın geri kalanı çalışmaya devam eder.
 
-use std::ffi::{c_int, c_void, CStr, CString};
+#[cfg(unix)]
+use std::ffi::CString;
+use std::ffi::{c_int, c_void, CStr};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::ptr;

@@ -145,6 +145,7 @@ fn missing_out_dir_is_a_write_error_and_nothing_is_created() {
     assert_eq!(files_in(&src_dir), ["a.png"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn read_only_out_dir_reports_and_leaves_nothing() {
     use std::os::unix::fs::PermissionsExt;

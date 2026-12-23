@@ -3,7 +3,7 @@
 > Bu dosya `scripts/gen-licenses.py --write` ile gerçek Linux `x86_64` dağıtım
 > grafiğinden otomatik üretilir ve CI tarafından denetlenir (`scripts/gen-licenses.py --check`).
 > İkili paketlerde her dağıtılan bileşenin özgün telif/lisans/NOTICE metinleri `licenses/`
-> dizininde (`licenses/app/INDEX.md`, `licenses/ffmpeg/`, `licenses/lame/`, `licenses/appimage/`,
+> dizininde (`licenses/app/INDEX.md`, `licenses/ffmpeg/`, `licenses/lame/`, `licenses/openh264/`, `licenses/appimage/`,
 > `licenses/inventory.json`) ve karşılık kaynak bilgileri `SOURCE-OFFER.txt` içinde sunulur.
 
 Pathfinder kaynak kodu **MIT** (`LICENSE-MIT`) veya **Apache-2.0** (`LICENSE-APACHE`)
@@ -14,12 +14,12 @@ bağımlılık bulunmaz.
 
 | Sınıf | Sayı | Dağıtılan Paketler | Açıklama |
 |---|---:|---|---|
-| 1. Ana uygulamaya statik bağlanan Rust/yerel kod | 485 | `.tar.gz`, `AppImage`, `.deb` | `cargo tree --target x86_64-unknown-linux-gnu -e normal` (proc-macro hariç) |
+| 1. Ana uygulamaya statik bağlanan Rust/yerel kod | 500 | `.tar.gz`, `AppImage`, `.deb` | `cargo tree --target x86_64-unknown-linux-gnu -e normal` (proc-macro hariç) |
 | 2. Tauri arayüzüne gömülen JS/CSS/fontlar | 10 | `.tar.gz`, `AppImage`, `.deb` | React, React DOM, IBM Plex Sans (OFL-1.1), i18next, Tauri API |
-| 3. Ayrı yan ikili `pf-ffmpeg` bileşenleri | 11 | `.tar.gz`, `AppImage`, `.deb` | Yamasız FFmpeg 9.1 (LGPL-2.1+) + statik kodlayıcı/çözücüler |
+| 3. Ayrı yan ikili `pf-ffmpeg` bileşenleri | 11 | `.tar.gz`, `AppImage`, `.deb` | FFmpeg 9.1 (LGPL-2.1+), henüz sürüme girmemiş 29 upstream düzeltmesiyle (`scripts/ffmpeg/patches`) + statik kodlayıcı/çözücüler |
 | 4. Ayrı yüklenen `libmp3lame.so.0` | 1 | `.tar.gz`, `AppImage`, `.deb` | Yamasız LAME 4.1 (LGPL-2.0+), `dlopen` ile dinamik yüklenir |
 | 5. AppImage çalışma zamanı ve statik kütüphaneleri | 7 | Yalnızca `AppImage` | `type2-runtime` 20251108 + musl, libfuse 3.15.0 (LGPL-2.1), squashfuse, zstd, zlib, mimalloc |
-| 6. Yalnızca derleme/test/diğer hedef araçları | 388 | Dağıtılmaz | proc-macro, build/dev crate'ler, npm devDependencies (`lightningcss` vb.), `meson`/`ninja` |
+| 6. Yalnızca derleme/test/diğer hedef araçları | 397 | Dağıtılmaz | proc-macro, build/dev crate'ler, npm devDependencies (`lightningcss` vb.), `meson`/`ninja` |
 | 7. Sistem kütüphaneleri | 7 | Dağıtılmaz (OS sağlar) | `glibc >= 2.35`, `libwebkit2gtk-4.1`, `libgtk-3`, `libsoup-3.0`, `libdbus-1` vb. |
 
 ## 1. Ayrı Yan İkili, Paylaşımlı Kütüphane ve AppImage Çalışma Zamanı
@@ -38,7 +38,7 @@ bağımlılık bulunmaz.
 | Bileşen | Sürüm | Lisans | Üst Kaynak | Arşiv SHA-256 |
 |---|---|---|---|---|
 | `ffmpeg` | `9.1` | LGPL-2.1-or-later | https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz | `1a4d394ae63d190a…` |
-| `openh264` | `2.7.0` | BSD-2-Clause | https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz | `5178775c8b440073…` |
+| `openh264` | `2.7.0` | BSD-2-Clause (yalnızca C API başlıkları / headers only) | https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz | `5178775c8b440073…` |
 | `libvpx` | `1.17.0` | BSD-3-Clause + PATENTS | https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz | `1020f184046187ba…` |
 | `opus` | `1.6.1` | BSD-3-Clause | https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz | `6ffcb593207be925…` |
 | `dav1d` | `1.5.5` | BSD-2-Clause | https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz | `ca96b1d0ba3f01f5…` |
@@ -49,7 +49,13 @@ bağımlılık bulunmaz.
 | `vkheaders` | `1.4.357.0` | Apache-2.0 OR MIT | https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.357.0.tar.gz | `e87dce08116151f6…` |
 | `nvheaders` | `12.1.14.0` | MIT | https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n12.1.14.0.tar.gz | `2fefaa227d2a3b41…` |
 
-> **OpenH264 patent notu:** `openh264` kaynak kodu BSD-2-Clause altında lisanslıdır; ancak Cisco'nun H.264/AVC patent telif kapsamı yalnızca Cisco'nun kendi dağıttığı ikili modül için geçerlidir (`https://www.openh264.org/faq.html`). Kaynaktan derlenen statik sürüm bu patent korumasını devralmaz.
+> **OpenH264:** `pf-ffmpeg` Cisco'nun OpenH264 kodunu içermez. OpenH264 2.7.0 kaynak arşivinden yalnızca C API başlıkları (BSD-2-Clause, `licenses/ffmpeg/openh264-2.7.0-LICENSE`) Pathfinder'ın kendi ara katmanına (`scripts/ffmpeg/openh264-shim/pf_openh264.c`, MIT OR Apache-2.0) derlenir. / *`pf-ffmpeg` contains no OpenH264 code; only the BSD-2-Clause C API headers are compiled into Pathfinder's own loader.*
+
+### B2. İsteğe Bağlı Bileşen: Cisco OpenH264 İkilisi (Dağıtılmaz / Not Distributed)
+
+- Cisco'nun resmi ikilisi (`2.7.0`) hiçbir Pathfinder paketinde yoktur. Kullanıcı isterse uygulama onu Ayarlar'dan, doğrudan Cisco'dan indirir: https://ciscobinary.openh264.org/libopenh264-2.7.0-linux64.8.so.bz2 (`.bz2` SHA-256 `44ad0dd2c5af2bac…`, `.so` SHA-256 `1522f873a482923c…`).
+- İndirilen ikiliye Cisco'nun lisansı uygulanır: https://www.openh264.org/BINARY_LICENSE.txt (tam metin: `licenses/openh264/openh264-BINARY_LICENSE.txt` ve uygulama içinde). *Cisco's binary is not distributed with Pathfinder; when you download it, Cisco's BINARY_LICENSE applies.*
+- **Patent notu / Patent note:** Cisco'nun AVC/H.264 patent lisansı yalnızca Cisco'nun kendi dağıttığı ikiliyi kapsar (`https://www.openh264.org/faq.html`). FFmpeg'in yerleşik çözücüleri (H.264, HEVC dahil), donanım kodlayıcıları (NVENC, VAAPI, Vulkan) ve AAC bu kapsamın dışındadır. Pathfinder ücretsiz, ticari olmayan bir açık kaynak projedir; bir hak sahibi itiraz ederse ilgili biçim ya da bileşen kaldırılır. *Cisco's patent license covers only Cisco's own binary. FFmpeg's built-in decoders, hardware encoders and AAC are outside it. Pathfinder is a free, non-commercial open-source project; if a rights holder objects, the affected format or component will be removed.*
 
 ### C. AppImage Çalışma Zamanı (Yalnızca `.AppImage` — `type2-runtime` 20251108)
 
@@ -118,7 +124,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 - **Independent JPEG Group (IJG):** `mozjpeg` (0.10.13), `mozjpeg-sys` (2.2.3) — *"This software is based in part on the work of the Independent JPEG Group."*
 - **Unicode-3.0** (`https://www.unicode.org/license.txt`): `icu_*`, `unicode-normalization`, `yoke`, `zerovec` vb. (özgün metinler `licenses/app/notices/` içinde).
 
-## 3. Ana Uygulamaya Statik Bağlanan Rust Bağımlılıkları (`x86_64-unknown-linux-gnu`, 485 paket)
+## 3. Ana Uygulamaya Statik Bağlanan Rust Bağımlılıkları (`x86_64-unknown-linux-gnu`, 500 paket)
 
 | Paket | Sürüm | SPDX İfadesi | Seçilen Lisans |
 |---|---|---|---|
@@ -177,6 +183,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `byteorder` | `1.5.1` | Unlicense OR MIT | MIT |
 | `byteorder-lite` | `0.1.0` | Unlicense OR MIT | MIT |
 | `bytes` | `1.12.2` | MIT | MIT |
+| `bzip2` | `0.6.1` | MIT OR Apache-2.0 | MIT |
 | `cairo-rs` | `0.22.11` | MIT | MIT |
 | `cairo-sys-rs` | `0.22.9` | MIT | MIT |
 | `camino` | `1.2.6` | MIT OR Apache-2.0 | MIT |
@@ -266,6 +273,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `gdkwayland-sys` | `0.19.0` | MIT | MIT |
 | `gdkx11` | `0.19.0` | MIT | MIT |
 | `gdkx11-sys` | `0.19.0` | MIT | MIT |
+| `getrandom` | `0.2.17` | MIT OR Apache-2.0 | MIT |
 | `getrandom` | `0.3.4` | MIT OR Apache-2.0 | MIT |
 | `getrandom` | `0.4.4` | MIT OR Apache-2.0 | MIT |
 | `gif` | `0.13.3` | MIT OR Apache-2.0 | MIT |
@@ -297,6 +305,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `how-far` | `0.1.0` | MIT OR Apache-2.0 | MIT |
 | `html5ever` | `0.40.1` | MIT OR Apache-2.0 | MIT |
 | `http` | `1.6.0` | MIT OR Apache-2.0 | MIT |
+| `httparse` | `1.10.1` | MIT OR Apache-2.0 | MIT |
 | `hybrid-array` | `0.4.16` | MIT OR Apache-2.0 | MIT |
 | `ico` | `0.6.0` | MIT | MIT |
 | `icu_collections` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
@@ -345,6 +354,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `kurbo` | `0.13.2` | Apache-2.0 OR MIT | MIT |
 | `lazy_static` | `1.5.1` | MIT OR Apache-2.0 | MIT |
 | `leb128` | `0.2.7` | MIT OR Apache-2.0 | MIT |
+| `libbz2-rs-sys` | `0.2.7` | bzip2-1.0.6 | bzip2-1.0.6 |
 | `libc` | `0.2.191` | MIT OR Apache-2.0 | MIT |
 | `libdbus-sys` | `0.2.7` | Apache-2.0/MIT | MIT |
 | `libdeflate-sys` | `1.27.1` | Apache-2.0 | Apache-2.0 |
@@ -451,11 +461,15 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `resvg` | `0.45.1` | Apache-2.0 OR MIT | MIT |
 | `rfd` | `0.18.0` | MIT | MIT |
 | `rgb` | `0.8.53` | MIT | MIT |
+| `ring` | `0.17.14` | Apache-2.0 AND ISC | Apache-2.0 AND ISC |
 | `roxmltree` | `0.20.0` | MIT OR Apache-2.0 | MIT |
 | `roxmltree` | `0.21.3` | MIT OR Apache-2.0 | MIT |
 | `rustc-hash` | `2.1.5` | Apache-2.0 OR MIT | MIT |
 | `rustfft` | `6.4.1` | MIT OR Apache-2.0 | MIT |
 | `rustix` | `1.1.6` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT |
+| `rustls` | `0.23.49` | Apache-2.0 OR ISC OR MIT | MIT |
+| `rustls-pki-types` | `1.16.0` | MIT OR Apache-2.0 | MIT |
+| `rustls-webpki` | `0.103.17` | ISC | ISC |
 | `rustybuzz` | `0.20.1` | MIT | MIT |
 | `ryu` | `1.0.23` | Apache-2.0 OR BSL-1.0 | Apache-2.0 |
 | `safe_unaligned_simd` | `0.2.5` | MIT OR Apache-2.0 | MIT |
@@ -494,6 +508,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `strsim` | `0.11.1` | MIT | MIT |
 | `strum` | `0.26.3` | MIT | MIT |
 | `subsetter` | `0.2.6` | MIT OR Apache-2.0 | MIT |
+| `subtle` | `2.6.1` | BSD-3-Clause | BSD-3-Clause |
 | `svg2pdf` | `0.13.0` | MIT OR Apache-2.0 | MIT |
 | `svgtypes` | `0.15.3` | Apache-2.0 OR MIT | MIT |
 | `symphonia` | `0.6.1` | MPL-2.0 | MPL-2.0 |
@@ -556,9 +571,13 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `unicode-properties` | `0.1.5` | (MIT OR Apache-2.0) AND Unicode-3.0 | MIT AND Unicode-3.0 |
 | `unicode-script` | `0.5.9` | MIT OR Apache-2.0 | MIT |
 | `unicode-vo` | `0.1.0` | MIT/Apache-2.0 | MIT |
+| `untrusted` | `0.9.0` | ISC | ISC |
+| `ureq` | `3.6.0` | MIT OR Apache-2.0 | MIT |
+| `ureq-proto` | `0.7.2` | MIT OR Apache-2.0 | MIT |
 | `url` | `2.5.9` | MIT OR Apache-2.0 | MIT |
 | `urlpattern` | `0.6.0` | MIT | MIT |
 | `usvg` | `0.45.1` | Apache-2.0 OR MIT | MIT |
+| `utf8-zero` | `0.8.1` | MIT OR Apache-2.0 | MIT |
 | `utf8_iter` | `1.1.0` | Apache-2.0 OR MIT | MIT |
 | `utf_types` | `1.0.0` | Apache-2.0 OR MIT | MIT |
 | `uuid` | `1.29.3` | Apache-2.0 OR MIT | MIT |
@@ -572,6 +591,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `webkit2gtk` | `3.1.0` | MIT | MIT |
 | `webkit2gtk-sys` | `3.1.0` | MIT | MIT |
 | `webp` | `0.3.1` | MIT OR Apache-2.0 | MIT |
+| `webpki-roots` | `1.0.12` | CDLA-Permissive-2.0 | CDLA-Permissive-2.0 |
 | `weezl` | `0.1.12` | MIT OR Apache-2.0 | MIT |
 | `weezl` | `0.2.1` | MIT OR Apache-2.0 | MIT |
 | `whereat` | `0.1.5` | MIT OR Apache-2.0 | MIT |
@@ -594,6 +614,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `zerocopy` | `0.7.35` | BSD-2-Clause OR Apache-2.0 OR MIT | MIT |
 | `zerocopy` | `0.8.66` | BSD-2-Clause OR Apache-2.0 OR MIT | MIT |
 | `zerofrom` | `0.1.8` | Unicode-3.0 | Unicode-3.0 |
+| `zeroize` | `1.9.2` | Apache-2.0 OR MIT | MIT |
 | `zerotrie` | `0.2.5` | Unicode-3.0 | Unicode-3.0 |
 | `zerovec` | `0.11.9` | Unicode-3.0 | Unicode-3.0 |
 | `zlib-rs` | `0.6.10` | Zlib | Zlib |
@@ -608,7 +629,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `zvariant` | `5.15.1` | MIT | MIT |
 | `zvariant_utils` | `4.2.0` | MIT | MIT |
 
-## 4. Yalnızca Derleme / Test / Diğer Hedef Bağımlılıkları (205 Cargo + 181 npm + 2 araç — Dağıtılmaz)
+## 4. Yalnızca Derleme / Test / Diğer Hedef Bağımlılıkları (214 Cargo + 181 npm + 2 araç — Dağıtılmaz)
 
 <details>
 <summary>Tam derleme/test bağımlılık listesi (son kullanıcı ikilisine girmez)</summary>
@@ -661,7 +682,6 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `hermit-abi` | `0.5.3` | MIT OR Apache-2.0 |
 | cargo | `http-body` | `1.1.0` | MIT |
 | cargo | `http-body-util` | `0.1.5` | MIT |
-| cargo | `httparse` | `1.10.1` | MIT OR Apache-2.0 |
 | cargo | `hyper` | `1.13.1` | MIT |
 | cargo | `hyper-util` | `0.1.22` | MIT |
 | cargo | `interpolate_name` | `0.2.4` | MIT |
@@ -800,17 +820,27 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `windows-strings` | `0.5.1` | MIT OR Apache-2.0 |
 | cargo | `windows-sys` | `0.101.0` | MIT OR Apache-2.0 |
 | cargo | `windows-sys` | `0.45.0` | MIT OR Apache-2.0 |
+| cargo | `windows-sys` | `0.52.0` | MIT OR Apache-2.0 |
 | cargo | `windows-sys` | `0.61.2` | MIT OR Apache-2.0 |
 | cargo | `windows-targets` | `0.42.2` | MIT OR Apache-2.0 |
+| cargo | `windows-targets` | `0.52.6` | MIT OR Apache-2.0 |
 | cargo | `windows-threading` | `0.2.1` | MIT OR Apache-2.0 |
 | cargo | `windows-version` | `0.1.7` | MIT OR Apache-2.0 |
 | cargo | `windows_aarch64_gnullvm` | `0.42.2` | MIT OR Apache-2.0 |
+| cargo | `windows_aarch64_gnullvm` | `0.52.6` | MIT OR Apache-2.0 |
 | cargo | `windows_aarch64_msvc` | `0.42.2` | MIT OR Apache-2.0 |
+| cargo | `windows_aarch64_msvc` | `0.52.6` | MIT OR Apache-2.0 |
 | cargo | `windows_i686_gnu` | `0.42.2` | MIT OR Apache-2.0 |
+| cargo | `windows_i686_gnu` | `0.52.6` | MIT OR Apache-2.0 |
+| cargo | `windows_i686_gnullvm` | `0.52.6` | MIT OR Apache-2.0 |
 | cargo | `windows_i686_msvc` | `0.42.2` | MIT OR Apache-2.0 |
+| cargo | `windows_i686_msvc` | `0.52.6` | MIT OR Apache-2.0 |
 | cargo | `windows_x86_64_gnu` | `0.42.2` | MIT OR Apache-2.0 |
+| cargo | `windows_x86_64_gnu` | `0.52.6` | MIT OR Apache-2.0 |
 | cargo | `windows_x86_64_gnullvm` | `0.42.2` | MIT OR Apache-2.0 |
+| cargo | `windows_x86_64_gnullvm` | `0.52.6` | MIT OR Apache-2.0 |
 | cargo | `windows_x86_64_msvc` | `0.42.2` | MIT OR Apache-2.0 |
+| cargo | `windows_x86_64_msvc` | `0.52.6` | MIT OR Apache-2.0 |
 | cargo | `winreg` | `0.56.0` | MIT |
 | cargo | `wit-bindgen` | `0.57.1` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | cargo | `yoke-derive` | `0.8.4` | Unicode-3.0 |

@@ -14,11 +14,21 @@
 //! HDR (PQ/HLG, Dolby Vision 8.x/7) video kodlanırken SDR BT.709'a ton eşlenir (`hdr.rs`);
 //! doğru çevrilemeyen HDR'de (Dolby Vision profil 5) `Hdr` hatası verilir. Kopyalamada renk
 //! bilgisi ve HDR yan verisi olduğu gibi taşınır.
+//!
+//! H.264'ün CPU kodlaması (MP4/MOV/MKV'ye yeniden kodlama) isteğe bağlı OpenH264 bileşeniyle
+//! yapılır (`crate::openh264`). Bileşen yoksa ffmpeg kodlamaya hiç başlatılmadan `NeedsH264`
+//! döner; geçici dosya kalmaz. GPU kodlaması bileşene bağlı değildir; GPU başarısız olursa
+//! bileşen varsa CPU'da bir kez daha denenir, yoksa `NeedsH264` (döngü yok). Diğer rotalar
+//! (akış kopyası, WEBM, GIF, AVI, ses) bileşenden etkilenmez.
+//!
+//! GPU'da aynı anda tek kodlama yapılır (`gpu::GpuSlot`). Yuva doluyken bileşen varsa iş CPU'da
+//! yapılır; bileşen yoksa iş sırasını bekler ([`WhenBusy`]). Dolu yuva hiçbir zaman `NeedsH264`
+//! sayılmaz.
 
 mod ffmpeg;
 pub use ffmpeg::thumbnail;
 pub(crate) mod gpu;
-use gpu::{Gpu, HwVideo};
+use gpu::{Gpu, GpuSlot, HwVideo, SlotError, WhenBusy};
 mod hdr;
 mod probe;
 mod settings;
@@ -28,11 +38,20 @@ use std::path::Path;
 
 use pf_core::Format;
 
+use crate::openh264::H264Codec;
 use crate::write::TempFile;
 use crate::{Control, ConvertError, Output};
 use ffmpeg::{args, Job, Reporter, Stdout};
 use probe::{Probe, Stream};
 use settings::*;
+
+/// Ekran kartı tercihi: ayar, sınanmış kart ve yuva doluyken ne yapılacağı.
+#[derive(Clone, Copy)]
+pub(crate) struct Hw<'a> {
+    pub mode: HwVideo,
+    pub gpu: Option<&'a Gpu>,
+    pub when_busy: WhenBusy,
+}
 
 /// `src` (`from` biçiminde; video ya da ses) dosyasını `to` biçimine çevirir.
 #[allow(clippy::too_many_arguments)]
@@ -43,8 +62,9 @@ pub(crate) fn convert(
     ctl: &Control<'_>,
     dir: &Path,
     stem: &OsStr,
-    hw: (HwVideo, Option<&Gpu>),
+    hw: Hw<'_>,
     keep_metadata: bool,
+    h264: Option<&H264Codec>,
 ) -> Result<Output, ConvertError> {
     let bin = ffmpeg::locate()?;
     let rep = Reporter::new(ctl, 0.05);
@@ -65,9 +85,10 @@ pub(crate) fn convert(
         }
         Format::M4a => m4a(&bin, &input, &probe, video_src, &rep, dir, stem)?,
         Format::Mp4 | Format::Mov | Format::Mkv | Format::Webm | Format::Avi => {
-            match container(&bin, &input, &probe, to, true, &rep, dir, stem, hw) {
+            let enc = Encoders { hw, h264 };
+            match container(&bin, &input, &probe, to, true, &rep, dir, stem, enc) {
                 Err(ConvertError::Decode) if copies_any(&probe, to) => {
-                    container(&bin, &input, &probe, to, false, &rep, dir, stem, hw)?
+                    container(&bin, &input, &probe, to, false, &rep, dir, stem, enc)?
                 }
                 r => r?,
             }
@@ -212,18 +233,35 @@ fn opt(o: usize, k: &str, v: impl AsRef<OsStr>) -> [OsString; 2] {
     [format!("-{k}:{o}").into(), v.as_ref().to_os_string()]
 }
 
-/// Çıkış akışı `o` olarak eşlenen kaynak akışı: eşleme ve akışın kendi meta verisi (dil,
-/// başlık, zaman kodu). Dosyanın genel meta verisi (konum, cihaz, tarih) video kaynaklarında
-/// taşınmaz (`-map_metadata:g -1`); bölümler başlıklarıyla taşınır. (`-map_metadata -1`
-/// bölüm başlıklarını da silerdi; MP4/MOV'a başlıksız bölüm, var olmayan bir QuickTime bölüm
-/// izine başvuruyla yazılıyordu.)
-fn map_stream(o: usize, s: &Stream) -> Vec<OsString> {
-    args([
-        "-map".to_string(),
-        format!("0:{}", s.index),
-        format!("-map_metadata:s:{o}"),
-        format!("0:s:{}", s.index),
-    ])
+/// Çıkış akışı `o` olarak eşlenen kaynak akışı ve akışın meta verisi.
+///
+/// `keep` (gelişmiş modda metadata koruma): akışın bütün etiketleri kaynaktan taşınır (başlık, handler
+/// adı, zaman kodu, dil). Varsayılan: akışın etiketleri atılır (`-map_metadata:s:o -1`), yalnızca oynatıcının
+/// ses/altyazı seçimi için gereken dil yeniden yazılır. Yön, renk, HDR ve zaman tabanı etiket değil akış
+/// bilgisidir (yan veri, kodlayıcı parametresi); bundan etkilenmez. Kapsayıcının kendi yazdığı alanlar
+/// (`encoder`, varsayılan handler adı) kaynaktan gelmez.
+///
+/// Dosyanın genel meta verisi (konum, cihaz, tarih) ayrıca `Input::global_metadata` ile atılır. Bölümler
+/// zamanları ve başlıklarıyla taşınır: başlıklar içeriğin yapısıdır (kullanıcının ya da yazarın koyduğu
+/// "Giriş", "Son"). (`-map_metadata -1` bölüm başlıklarını da silerdi; MP4/MOV'a başlıksız bölüm, var
+/// olmayan bir QuickTime bölüm izine başvuruyla yazılıyordu.)
+fn map_stream(o: usize, s: &Stream, keep: bool) -> Vec<OsString> {
+    let mut a = args(["-map".to_string(), format!("0:{}", s.index)]);
+    if keep {
+        a.extend(args([
+            format!("-map_metadata:s:{o}"),
+            format!("0:s:{}", s.index),
+        ]));
+    } else {
+        a.extend(args([format!("-map_metadata:s:{o}"), "-1".to_string()]));
+        if let Some(lang) = &s.language {
+            a.extend(args([
+                format!("-metadata:s:{o}"),
+                format!("language={lang}"),
+            ]));
+        }
+    }
+    a
 }
 
 /// ffmpeg 9.1'in MP4/MOV yazıcısı başlıksız bölümde QuickTime bölüm izini yazmıyor ama ona
@@ -270,7 +308,16 @@ fn encode_video(
         a.extend(card.encoder(o, v.width, v.height, v.fps, &scale));
         return Ok(a);
     }
-    a.extend(opt(o, "filter", format!("{scale},format=yuv420p")));
+    let grow = match to {
+        Format::Mp4 | Format::Mov | Format::Mkv => h264_grow(v.width, v.height),
+        _ => 1,
+    };
+    let grown = if grow > 1 {
+        format!(",scale=w=iw*{grow}:h=ih*{grow}")
+    } else {
+        String::new()
+    };
+    a.extend(opt(o, "filter", format!("{scale}{grown},format=yuv420p")));
     match to {
         Format::Mp4 | Format::Mov | Format::Mkv => {
             a.extend(opt(o, "c", H264_ENCODER));
@@ -295,6 +342,12 @@ fn encode_video(
         _ => return Err(ConvertError::Unsupported),
     }
     Ok(a)
+}
+
+/// Kısa kenarı kodlayıcının alt sınırına ([`H264_MIN_SIDE`]) çıkaran en küçük tam kat.
+fn h264_grow(w: Option<u32>, h: Option<u32>) -> u32 {
+    let side = w.unwrap_or(H264_MIN_SIDE).min(h.unwrap_or(H264_MIN_SIDE)) & !1;
+    H264_MIN_SIDE.div_ceil(side.max(1))
 }
 
 /// Ses akışını hedefin kodlayıcısıyla kodlama seçenekleri.
@@ -394,6 +447,19 @@ fn decode_opts(v: &Stream, tone_map: Option<&hdr::ToneMap>) -> Vec<OsString> {
     }
 }
 
+/// Video kodlayıcıları: GPU (varsa) ve CPU H.264 için isteğe bağlı bileşen.
+#[derive(Clone, Copy)]
+struct Encoders<'a> {
+    hw: Hw<'a>,
+    h264: Option<&'a H264Codec>,
+}
+
+/// CPU'da bu hedefe video kodlamak isteğe bağlı H.264 bileşenini (libopenh264) ister mi. Windows'ta
+/// hiç istemez: işletim sisteminin kodlayıcısı kullanılır (`settings::H264_ENCODER`).
+fn cpu_needs_component(to: Format) -> bool {
+    !cfg!(windows) && matches!(to, Format::Mp4 | Format::Mov | Format::Mkv)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn container(
     bin: &Path,
@@ -404,9 +470,41 @@ fn container(
     rep: &Reporter<'_>,
     dir: &Path,
     stem: &OsStr,
-    hw: (HwVideo, Option<&Gpu>),
+    enc: Encoders<'_>,
 ) -> Result<std::path::PathBuf, ConvertError> {
+    let hw = enc.hw;
     let copy_video = allow_copy && p.video().is_some_and(|v| video_copy_ok(to, &v.codec));
+    let encoded = p.video().filter(|v| !copy_video && v.codec != "none");
+    // CPU denemesi libopenh264 kullanacaksa bileşen gerekir. GPU denenemeyecekse (hedef, boyut,
+    // ayar ya da kart) bileşensiz iş burada, ffmpeg ve geçici dosya açılmadan biter.
+    let cpu_h264 = encoded.is_some() && cpu_needs_component(to);
+    let cpu_ready = !cpu_h264 || enc.h264.is_some();
+    // Otomatik eşik "hafif iş işlemcide daha iyi" demektir. İşlemci bu işi yapamıyorsa eşiğin
+    // anlamı kalmaz: çalışan kart varken kullanıcıdan bileşen istenmez.
+    let mut hw = hw;
+    if !cpu_ready && hw.mode == HwVideo::Auto {
+        hw.mode = HwVideo::On;
+    }
+    if !cpu_ready {
+        // Sırayı ana süreç yönetiyorsa GPU'ya uygun iş burada, uzun HDR ölçümünden önce geri
+        // döner; yuva doluluğu bileşen eksikliği sayılmaz.
+        if hw.when_busy == WhenBusy::Defer && encoded.is_some_and(|v| gpu::wanted(hw.mode, to, v)) {
+            return Err(ConvertError::GpuBusy);
+        }
+        if !encoded.is_some_and(|v| gpu::may_try(hw, to, v)) {
+            return Err(ConvertError::NeedsH264);
+        }
+        if hw.when_busy == WhenBusy::Report {
+            drop(GpuSlot::try_take()?);
+        }
+    }
+    let cpu_codec = || -> Result<Option<&H264Codec>, ConvertError> {
+        match (cpu_h264, enc.h264) {
+            (false, _) => Ok(None),
+            (true, Some(c)) => Ok(Some(c)),
+            (true, None) => Err(ConvertError::NeedsH264),
+        }
+    };
     let tone_map = match p.video() {
         Some(v) if !copy_video && v.codec != "none" => {
             hdr::prepare(bin, &input.args(None), v, p.duration, rep, dir)?
@@ -415,73 +513,107 @@ fn container(
     };
     // HDR tepe ölçümü ortak. Her deneme kendi geçici dosyasını açar; CPU
     // yeniden başlamadan önce hem GPU kilidi hem ilk geçici dosya bırakılır.
-    let attempt = |gpu: Option<&Gpu>, tmp: TempFile| -> Result<TempFile, ConvertError> {
-        rep.control().check()?;
-        let mut a = match gpu {
-            Some(card) => card.init().ok_or(ConvertError::Encode)?,
-            None => Vec::new(),
-        };
-        if let Some(v) = p.video().filter(|v| !copy_video && v.codec != "none") {
-            a.extend(decode_opts(v, tone_map.as_ref()));
-        }
-        a.extend(input.args_with(None, copy_video));
-        a.extend(input.global_metadata());
-        a.extend(drop_untitled_chapters(p, to));
-        let mut o = 0;
-        if let Some(v) = p.video() {
-            a.extend(map_stream(o, v));
-            if copy_video {
-                a.extend(opt(o, "c", "copy"));
-                if v.codec == "hevc" && matches!(to, Format::Mp4 | Format::Mov) {
-                    // Apple oynatıcıları HEVC'yi yalnızca `hvc1` etiketiyle açar.
-                    a.extend(opt(o, "tag", "hvc1"));
+    let attempt =
+        |gpu: Option<&Gpu>, tmp: TempFile, rep: &Reporter<'_>| -> Result<TempFile, ConvertError> {
+            rep.control().check()?;
+            let mut a = match gpu {
+                Some(card) => card.init().ok_or(ConvertError::Encode)?,
+                None => Vec::new(),
+            };
+            if let Some(v) = p.video().filter(|v| !copy_video && v.codec != "none") {
+                a.extend(decode_opts(v, tone_map.as_ref()));
+            }
+            a.extend(input.args_with(None, copy_video));
+            a.extend(input.global_metadata());
+            a.extend(drop_untitled_chapters(p, to));
+            let mut o = 0;
+            if let Some(v) = p.video() {
+                a.extend(map_stream(o, v, input.keep_metadata));
+                if copy_video {
+                    a.extend(opt(o, "c", "copy"));
+                    if v.codec == "hevc" && matches!(to, Format::Mp4 | Format::Mov) {
+                        // Apple oynatıcıları HEVC'yi yalnızca `hvc1` etiketiyle açar.
+                        a.extend(opt(o, "tag", "hvc1"));
+                    }
+                } else {
+                    a.extend(encode_video(o, to, v, tone_map.as_ref(), gpu)?);
                 }
-            } else {
-                a.extend(encode_video(o, to, v, tone_map.as_ref(), gpu)?);
+                o += 1;
             }
-            o += 1;
-        }
-        for s in p.audios() {
-            if s.codec == "none" {
-                // ffmpeg'in tanımadığı ses: atlanır.
-                continue;
+            for s in p.audios() {
+                if s.codec == "none" {
+                    // ffmpeg'in tanımadığı ses: atlanır.
+                    continue;
+                }
+                a.extend(map_stream(o, s, input.keep_metadata));
+                if allow_copy && audio_copy_ok(to, &s.codec) {
+                    a.extend(opt(o, "c", "copy"));
+                } else {
+                    a.extend(encode_audio(o, to, s));
+                }
+                o += 1;
             }
-            a.extend(map_stream(o, s));
-            if allow_copy && audio_copy_ok(to, &s.codec) {
-                a.extend(opt(o, "c", "copy"));
-            } else {
-                a.extend(encode_audio(o, to, s));
+            if o == 0 {
+                return Err(ConvertError::Decode);
             }
-            o += 1;
-        }
-        if o == 0 {
-            return Err(ConvertError::Decode);
-        }
-        a.extend(tail(to, &tmp)?);
-        let done = ffmpeg::run(
-            bin,
-            Job {
-                args: a,
-                stdout: Stdout::Progress,
-                stdin: None,
-                range: (0.05, 0.95),
-                duration: p.duration,
-            },
-            rep,
-        )?;
-        produced(&done, &tmp)?;
-        Ok(tmp)
-    };
+            a.extend(tail(to, &tmp)?);
+            // Bileşenin tanıtıcısı yalnızca libopenh264'lü CPU denemesine geçer, GPU'ya geçmez.
+            let h264 = match gpu {
+                Some(_) => None,
+                None => cpu_codec()?,
+            };
+            let done = ffmpeg::run(
+                bin,
+                Job {
+                    args: a,
+                    stdout: Stdout::Progress,
+                    stdin: None,
+                    range: (0.05, 0.95),
+                    duration: p.duration,
+                    h264,
+                },
+                rep,
+            )?;
+            produced(&done, &tmp)?;
+            Ok(tmp)
+        };
     // Çıktı klasörünün yazılabilirliğini GPU kilidi ve gpu_started bildiriminden önce doğrula:
     // yazma izni yoksa ya da disk doluysa GPU denemesi ve CPU yeniden denemesi açılmaz.
-    let tmp = TempFile::create(dir)?;
-    let finished = if let Some((card, _lock)) = p
-        .video()
-        .filter(|v| !copy_video && v.codec != "none")
-        .and_then(|v| gpu::acquire(hw, to, v))
+    let mut tmp = TempFile::create(dir)?;
+    let mut held = None;
+    if let Some(card) = hw
+        .gpu
+        .filter(|_| encoded.is_some_and(|v| gpu::may_try(hw, to, v)))
     {
+        held = match GpuSlot::try_take() {
+            Ok(slot) => Some((card, slot)),
+            // CPU kodlayabiliyor: yuva dolu ya da kullanılamıyor diye beklenmez, iş CPU'da yapılır.
+            Err(_) if cpu_ready => None,
+            Err(SlotError::Busy) if hw.when_busy == WhenBusy::Wait => {
+                // Beklerken kullanıcının klasöründe boş geçici dosya durmasın.
+                drop(tmp);
+                let ctl = rep.control();
+                let slot = GpuSlot::wait(ctl.cancel, ctl.gpu_waiting)?;
+                tmp = TempFile::create(dir)?;
+                Some((card, slot))
+            }
+            Err(e) => return Err(e.into()),
+        };
+    }
+    let finished = if let Some((card, slot)) = held {
         (rep.control().gpu_started)();
-        match attempt(Some(card), tmp) {
+        // İlerledikçe kilit dosyası tazelenir: bekleyenler yaşayan işi donmuş sahipten ayırır.
+        let progress = |p: f32| {
+            slot.beat();
+            rep.report(p);
+        };
+        let ctl = Control {
+            progress: &progress,
+            ..*rep.control()
+        };
+        let tried = attempt(Some(card), tmp, &Reporter::new(&ctl, 0.));
+        drop(slot);
+        match tried {
             Ok(t) => t,
             Err(
                 ConvertError::Decode
@@ -491,13 +623,17 @@ fn container(
                 | ConvertError::UnsupportedCodec,
             ) => {
                 rep.control().check()?;
+                // Tek CPU denemesi; bileşen yoksa ilerleme sıfırlanmadan, dosya açılmadan biter.
+                cpu_codec()?;
                 rep.restart();
-                attempt(None, TempFile::create(dir)?)?
+                attempt(None, TempFile::create(dir)?, rep)?
             }
             Err(e) => return Err(e),
         }
     } else {
-        attempt(None, tmp)?
+        // GPU denenmiyor ya da yuva dolu ve bileşen var.
+        cpu_codec()?;
+        attempt(None, tmp, rep)?
     };
     finished.commit(dir, stem, to)
 }
@@ -516,14 +652,13 @@ fn m4a(
         return Err(ConvertError::UnsupportedCodec);
     }
     let mut a = input.args(None);
+    // Genel ve akış etiketleri yalnızca istenirse (ses dosyasının başlık, sanatçı, albüm … etiketleri
+    // dahil); kapak resmi hiç taşınmaz.
+    a.extend(input.global_metadata());
     if video_src {
-        a.extend(input.global_metadata());
         a.extend(drop_untitled_chapters(p, Format::M4a));
-        a.extend(map_stream(0, s));
-    } else {
-        // Ses dosyasının etiketleri (başlık, sanatçı, albüm …) taşınır; kapak resmi taşınmaz.
-        a.extend(args(["-map".to_string(), format!("0:{}", s.index)]));
     }
+    a.extend(map_stream(0, s, input.keep_metadata));
     if audio_copy_ok(Format::M4a, &s.codec) {
         a.extend(opt(0, "c", "copy"));
     } else {
@@ -539,6 +674,7 @@ fn m4a(
             stdin: None,
             range: (0.05, 0.95),
             duration: p.duration,
+            h264: None,
         },
         rep,
     )?;
@@ -599,6 +735,7 @@ fn audio_via_flac(
             stdin: None,
             range: (0.05, 0.5),
             duration: p.duration,
+            h264: None,
         },
         rep,
     )?;
@@ -610,9 +747,10 @@ fn audio_via_flac(
         cancel: ctl.cancel,
         progress: &progress,
         gpu_started: ctl.gpu_started,
+        gpu_waiting: ctl.gpu_waiting,
         dir_created: ctl.dir_created,
     };
-    let out = crate::audio::convert(flac.path(), to, &inner, dir, stem)?;
+    let out = crate::audio::convert(flac.path(), to, &inner, dir, stem, input.keep_metadata)?;
     drop(flac);
     rep.report(1.0);
     Ok(out)
@@ -706,6 +844,7 @@ fn gif(
             stdin: None,
             range: (0.05, 0.25),
             duration,
+            h264: None,
         },
         rep,
     )?;
@@ -732,6 +871,7 @@ fn gif(
             stdin: None,
             range: (0.25, 0.25),
             duration: None,
+            h264: None,
         },
         rep,
     )?;
@@ -767,6 +907,7 @@ fn gif(
             stdin: Some(&pal.stdout),
             range: (0.3, 0.95),
             duration,
+            h264: None,
         },
         rep,
     )?;
@@ -789,6 +930,138 @@ mod tests {
         assert!(!empty_output(9000, Some(1_000_000), Some(25)));
         assert!(!empty_output(9000, Some(1_000_000), Some(0)));
         assert!(!empty_output(9000, None, Some(3)));
+    }
+
+    /// Bileşen varken kart dolu ya da kilit kullanılamaz ise iş beklemez, CPU'da yapılır (mevcut
+    /// izinli geri dönüş). Ortam değişkenleri süreç geneli: test kendini ayrı süreçte çalıştırır.
+    #[cfg(all(target_os = "linux", debug_assertions))]
+    #[test]
+    fn with_the_component_a_busy_card_falls_back_to_the_cpu_at_once() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+        let me = "video::tests::with_the_component_a_busy_card_falls_back_to_the_cpu_at_once";
+        if std::env::var_os("PF_MOCK_BUSY").is_none() {
+            let runtime = tempfile::tempdir().unwrap();
+            let bin = runtime.path().join("ffmpeg");
+            fs::write(
+                &bin,
+                r#"#!/bin/sh
+for arg do last=$arg; done
+case " $* " in
+  *" h264_nvenc "*) echo "kart dolu" >&2; exit 7 ;;
+  *" libopenh264 "*) echo cpu > "${last#file:}"
+    printf 'frame=25\nout_time_us=1000000\nprogress=end\n' ;;
+  *) printf "Input #0, avi, from 'a':\n  Duration: 00:00:01.00, start: 0\n  Stream #0:0: Video: mpeg4, yuv420p, 320x240, 25 fps\n" >&2
+    exit 1 ;;
+esac
+"#,
+            )
+            .unwrap();
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+            for dir in [runtime.path().to_path_buf(), runtime.path().join("yok")] {
+                let ok = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", me, "--nocapture"])
+                    .env("PF_MOCK_BUSY", "1")
+                    .env("PF_FFMPEG", &bin)
+                    .env("XDG_RUNTIME_DIR", dir)
+                    .status()
+                    .unwrap();
+                assert!(ok.success());
+            }
+            return;
+        }
+        let _held = GpuSlot::try_take();
+        let codec = H264Codec::for_test(b"deneme");
+        let card = Gpu {
+            api: gpu::GpuApi::Nvenc,
+            device: None,
+            name: "NVIDIA".into(),
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mut ctl = Control::new(&cancel, &|_| {});
+        ctl.gpu_started = &|| panic!("dolu kartta donanım denendi");
+        ctl.gpu_waiting = &|| panic!("bileşen varken beklendi");
+        for when_busy in [WhenBusy::Wait, WhenBusy::Report, WhenBusy::Defer] {
+            let d = tempfile::tempdir().unwrap();
+            let src = d.path().join("a.avi");
+            fs::write(&src, "x").unwrap();
+            let hw = Hw {
+                mode: HwVideo::On,
+                gpu: Some(&card),
+                when_busy,
+            };
+            let out = convert(
+                &src,
+                Format::Avi,
+                Format::Mp4,
+                &ctl,
+                d.path(),
+                OsStr::new("a"),
+                hw,
+                false,
+                Some(&codec),
+            )
+            .unwrap();
+            assert_eq!(fs::read_to_string(&out.files[0]).unwrap(), "cpu\n");
+        }
+    }
+
+    /// Otomatik modun kullandığı kare hızı kapsayıcının beyanıdır, ölçüm değildir (DSK-006). MKV
+    /// başlığındaki `DefaultDuration` 60 fps diyorsa gerçek ortalaması 10 fps olan 1080p kaynak
+    /// 1080p50 eşiğini geçer ve GPU'da denenir. MP4'te aynı akışın hızı örnek tablosundan
+    /// hesaplandığı için ortalamadır ve eşiğin altında kalır. Bugünkü davranışı belgeler.
+    #[test]
+    fn auto_gpu_choice_follows_the_declared_frame_rate() {
+        let bin = ffmpeg::locate().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let ffmpeg = |args: &[&str], out: &Path| {
+            let ok = std::process::Command::new(&bin)
+                .args(["-v", "error", "-y"])
+                .args(args)
+                .arg(out)
+                .status()
+                .unwrap();
+            assert!(ok.success());
+        };
+        let (mkv, mp4) = (d.path().join("a.mkv"), d.path().join("a.mp4"));
+        let vfr = "color=s=1920x1080:r=60:d=0.5,settb=1/1000,setpts=N*100";
+        let keep = ["-fps_mode", "passthrough", "-enc_time_base:v", "1/1000"];
+        let make = |out: &Path| {
+            let mut a = vec!["-f", "lavfi", "-i", vfr, "-c:v", "mpeg4"];
+            a.extend(keep);
+            ffmpeg(&a, out);
+        };
+        make(&mkv);
+        make(&mp4);
+        let auto = |path: &Path| {
+            let out = std::process::Command::new(&bin)
+                .args(["-hide_banner", "-i"])
+                .arg(path)
+                .output()
+                .unwrap();
+            let p = probe::parse(&String::from_utf8_lossy(&out.stderr)).unwrap();
+            let v = p.video().unwrap().clone();
+            let gpu = gpu::wanted(HwVideo::Auto, Format::Mp4, &v);
+            (v.fps.unwrap(), gpu)
+        };
+        assert_eq!(auto(&mkv), (60.0, true));
+        let (fps, gpu) = auto(&mp4);
+        assert!((9.5..10.5).contains(&fps), "{fps}");
+        assert!(!gpu);
+    }
+
+    #[test]
+    fn only_tiny_video_grows_and_only_where_the_encoder_needs_it() {
+        for (w, h) in [(48, 48), (1920, 1080), (4097, 2160)] {
+            assert_eq!(h264_grow(Some(w), Some(h)), 1);
+        }
+        assert_eq!(h264_grow(None, None), 1);
+        let tiny = h264_grow(Some(192), Some(32));
+        assert_eq!(tiny, if cfg!(windows) { 2 } else { 1 });
+        assert_eq!(
+            h264_grow(Some(16), Some(17)),
+            if cfg!(windows) { 3 } else { 1 }
+        );
     }
 
     #[test]
@@ -834,6 +1107,7 @@ mod tests {
             codec: "hevc".into(),
             attached_pic: false,
             default: true,
+            language: None,
             width: Some(w),
             height: Some(h),
             fps: Some(50.0),
@@ -861,6 +1135,7 @@ mod tests {
             codec: "ac3".into(),
             attached_pic: false,
             default: true,
+            language: None,
             width: None,
             height: None,
             fps: None,

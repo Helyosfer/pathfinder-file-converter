@@ -1,4 +1,5 @@
 import type { Format, Kind, Lang, PerfLevel, Profile, Settings } from '../../lib/ipc';
+import { pathParts } from '../../lib/platform';
 
 export const KINDS: Kind[] = ['image', 'video', 'audio', 'pdf', 'document'];
 
@@ -67,6 +68,7 @@ export const formatLabel = (f: Format) => LABELS[f] ?? f.toUpperCase();
 
 /** Klasör yolunun kısa hâli: son iki parça. */
 export function shortPath(path: string): string {
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts.length <= 2 ? path : `…/${parts.slice(-2).join('/')}`;
+  const parts = pathParts(path);
+  const sep = path.includes('/') ? '/' : '\\';
+  return parts.length <= 2 ? path : `…${sep}${parts.slice(-2).join(sep)}`;
 }
