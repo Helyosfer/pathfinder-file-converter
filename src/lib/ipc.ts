@@ -9,7 +9,7 @@ export type Format =
   | 'png' | 'jpeg' | 'webp' | 'gif' | 'bmp' | 'tiff' | 'ico' | 'avif' | 'heic' | 'jxl' | 'svg' | 'pdf'
   | 'mp4' | 'mov' | 'mkv' | 'webm' | 'avi'
   | 'mp3' | 'wav' | 'flac' | 'ogg' | 'm4a'
-  | 'docx' | 'doc' | 'odt' | 'rtf' | 'pptx' | 'xlsx';
+  | 'docx' | 'doc' | 'odt' | 'ods' | 'rtf' | 'pptx' | 'xlsx' | 'epub';
 
 export type Kind = 'image' | 'video' | 'audio' | 'pdf' | 'document';
 
@@ -37,6 +37,8 @@ export interface JobResult {
   files: string[];
   /** Çok sayfalı çıktının klasörü. */
   dir: string | null;
+  /** Çıktıda olmayan ya da farklı görünen şeyler; `row.note.<kod>`. */
+  notes?: string[];
 }
 
 /**
@@ -90,6 +92,9 @@ export interface Profile {
   outputDir: string | null;
 }
 
+/** Arayüzün görünüşü: klasör (varsayılan), kadran, sade. */
+export type Look = 'folder' | 'dial' | 'plain';
+
 export interface Settings {
   version: number;
   /** `null`: henüz seçilmedi (ilk açılış). */
@@ -103,12 +108,15 @@ export interface Settings {
   /** Konum, cihaz ve tarih bilgilerini çıktıda koru; yalnızca gelişmiş modda geçerli. */
   keepMetadata: boolean;
   hideCategoryTabs: boolean;
+  look: Look;
   thumbnails: boolean;
   /**
    * İsteğe bağlı OpenH264 bileşeni açık mı. Salt okunur: `saveSettings` bu alanı değiştirmez;
    * yalnızca `openh264SetEnabled`, başarılı indirme ve kaldırma değiştirir.
    */
   openh264Enabled?: boolean;
+  /** E-kitaba son yazılan yazar; boş metin: kişi önerilen adı sildi, yenisi önerilmez. */
+  ebookAuthor?: string;
   profiles: Profile[];
   /** `Profile.id` */
   activeProfile: string | null;
@@ -155,7 +163,43 @@ export interface Openh264Status {
   lastError: Openh264Error | null;
 }
 
-export type CompressMethod = 'lossless' | 'lossy' | 'resized';
+// --- PDF sayfaları ---
+
+export interface PdfPage {
+  /** Göründüğü boyut (punto); sayfanın kendi dönüşü uygulanmış. */
+  width: number;
+  height: number;
+  /** `pdfThumbs`'a verilecek sıra; sayfa çizilemiyorsa `null`. */
+  thumb: number | null;
+}
+
+export interface PdfInfo {
+  pages: PdfPage[];
+  /** Dijital imzası var: kaydedilen dosyada geçerli olmaz. */
+  signed: boolean;
+  /** İçeriğin özeti: dosya değişince değişir; `pdfSave`'e geri verilir. */
+  stamp: string;
+}
+
+/** Çıktının bir sayfası. `source`: kaynak listesindeki, `page`: kaynaktaki sıra (0'dan). */
+export interface PageRef {
+  source: number;
+  page: number;
+  /** Eklenecek dönüş, saat yönünde: 0, 90, 180, 270. */
+  rotate: number;
+}
+
+/** `single`: hepsi tek PDF'e, `each`: her sayfa kendi PDF'ine (bir klasöre). */
+export type PagesMode = 'single' | 'each';
+
+/** Küçük resim (veri adresi); sayfa çizilemediyse `src` `null`. */
+export interface PdfThumb {
+  page: number;
+  src: string | null;
+}
+
+/** `frames` ve `framesResized` yalnız hareketli GIF'te: karelerin bir bölümü atıldı. */
+export type CompressMethod = 'lossless' | 'lossy' | 'resized' | 'frames' | 'framesResized';
 
 export interface CompressResult {
   file: string;
@@ -163,6 +207,54 @@ export interface CompressResult {
   after: number;
   method: CompressMethod;
 }
+
+// --- E-kitap ayarları ---
+
+/** Kitap nerelerden bölünür (`pf_office::ChapterLayout`). */
+export type EbookLayout = 'auto' | 'topHeading' | 'everyHeading' | 'pageBreaks' | 'single';
+
+/** `null` bırakılanı belge belirler. */
+export interface EbookOptions {
+  title: string | null;
+  author: string | null;
+  /** Dil kodu (`tr`, `en-US`). */
+  language: string | null;
+  /** Kapak resminin yolu. */
+  cover: string | null;
+  chapters: EbookLayout;
+}
+
+export interface EbookChapters {
+  /** Bütün bölümler; 0 ise kitap tek parçadır. */
+  count: number;
+  /** Baştan en çok 500 tanesi. */
+  items: { title: string; level: number }[];
+}
+
+/** Ayar penceresinin ilk hâli: belgeden önerilenler. */
+export interface EbookPreview {
+  title: string;
+  author: string | null;
+  /** Bilinmiyorsa `und`. */
+  language: string;
+  /** Belgenin başında resim var: kapak seçilmezse kapak odur. */
+  ownCover: boolean;
+  /** O resmin küçük hâli (JPEG); çizilemediyse `null`. */
+  cover: number[] | null;
+  /** Kitap şimdi yazılsa alacağı ad (`hikaye (1).epub`): var olan dosyanın üzerine yazılmaz. */
+  file: string;
+  chapters: Record<EbookLayout, EbookChapters>;
+}
+
+export interface EbookCover {
+  /** Resmin kendi boyu. */
+  width: number;
+  height: number;
+  /** Küçük hâli (JPEG). */
+  image: number[];
+}
+
+const PICTURES = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'avif', 'jxl', 'gif', 'bmp', 'tif', 'tiff', 'ico', 'svg'];
 
 function channel<T = number>(onEvent: (e: T) => void) {
   const ch = new Channel<T>();
@@ -196,7 +288,41 @@ export const api = {
     return invoke<CompressResult>('compress', { id, path, maxBytes, to, outDir, onProgress: channel(onProgress) });
   },
 
+  /** E-kitap ayarlarının ilk hâli; `outDir` `convert`teki gibi. Kodlar `convert`tekiler gibidir. */
+  ebookPreview: (path: string, outDir: string | null) => invoke<EbookPreview>('ebook_preview', { path, outDir }),
+
+  /** Kapak olarak seçilen resmin küçük hâli; açılamayan resimde reddedilir. */
+  ebookCover: (path: string) => invoke<EbookCover>('ebook_cover', { path }),
+
+  /** Belgeyi verilen ayarlarla e-kitaba çevirir; `convert` gibi. Ek kod: `cover`. */
+  createEbook(id: string, path: string, options: EbookOptions, outDir: string | null, onEvent: (e: JobEvent) => void) {
+    return invoke<JobResult>('create_ebook', { id, path, options, outDir, onProgress: channel(onEvent) });
+  },
+
   cancel: (id: string) => invoke<void>('cancel', { id }),
+
+  /** PDF'in sayfaları. Kodlar: `encrypted`, `decode` ve okuma hataları. */
+  pdfInfo: (path: string) => invoke<PdfInfo>('pdf_info', { path }),
+
+  /** Sayfaların küçük resimleri (uzun kenar `side` piksel); hazır olan hemen gelir. */
+  pdfThumbs: (id: string, path: string, pages: number[], side: number, onThumb: (t: PdfThumb) => void) =>
+    invoke<void>('pdf_thumbs', { id, path, pages, side, onThumb: channel(onThumb) }),
+
+  /**
+   * Sayfaları kaydeder. Çıktı ilk kaynağın adını alır; var olan dosyanın üzerine yazılmaz. `stamps`:
+   * kaynakların `PdfInfo.stamp`'leri; dosya o zamandan beri değiştiyse `changed` ile reddedilir.
+   */
+  pdfSave(
+    id: string,
+    sources: string[],
+    stamps: string[],
+    pages: PageRef[],
+    mode: PagesMode,
+    outDir: string | null,
+    onProgress: (p: number) => void,
+  ) {
+    return invoke<JobResult>('pdf_save', { id, sources, stamps, pages, mode, outDir, onProgress: channel(onProgress) });
+  },
 
   getSettings: () => invoke<Settings>('get_settings'),
 
@@ -210,15 +336,30 @@ export const api = {
 
   thumbnail: (path: string) => invoke<ArrayBuffer>("thumbnail", { path }),
 
-  async pickFiles(): Promise<string[]> {
-    const picked = await open({ multiple: true, directory: false });
+  /** Dosya seçme penceresi. `name`: bütün dosyaları gösteren süzgecin adı; verilmezse Windows İngilizce yazar. */
+  async pickFiles(name: string): Promise<string[]> {
+    const picked = await open({ multiple: true, directory: false, filters: [{ name, extensions: ['*'] }] });
     return picked ?? [];
+  },
+
+  /** Tek resim seçme penceresi (`name`: süzgecin adı); vazgeçilirse `null`. */
+  async pickPicture(name: string): Promise<string | null> {
+    // GTK süzgeci büyük harfli uzantıyı ayrı sayar (iPhone: `IMG_0001.HEIC`).
+    const extensions = [...PICTURES, ...PICTURES.map((e) => e.toUpperCase())];
+    const picked = await open({ multiple: false, directory: false, filters: [{ name, extensions }] });
+    return picked ?? null;
   },
 
   /** Klasör seçme penceresi; vazgeçilirse `null`. */
   async pickFolder(): Promise<string | null> {
     const picked = await open({ multiple: false, directory: true });
     return picked ?? null;
+  },
+
+  async pickPdfs(): Promise<string[]> {
+    // Linux'un dosya seçicisi büyük ve küçük harfi ayırır; tarayıcılar `SCAN0001.PDF` yazar.
+    const picked = await open({ multiple: true, directory: false, filters: [{ name: 'PDF', extensions: ['pdf', 'PDF'] }] });
+    return picked ?? [];
   },
 
   reveal: (path: string) => revealItemInDir(path),

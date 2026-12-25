@@ -130,3 +130,42 @@ export const ChipIcon = (p: P) => (
     <path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5" />
   </Icon>
 );
+
+/** Üst üste sayfalar. */
+export const PagesIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M8 3h9a2 2 0 0 1 2 2v11" />
+    <rect x="4" y="7" width="11" height="14" rx="2" />
+  </Icon>
+);
+
+/** İki sayfadan tek sayfa. */
+export const MergeIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M4 4v3.5a4 4 0 0 0 4 4h8a4 4 0 0 0 4-4V4M12 11.5V20m0 0-3.5-3.5M12 20l3.5-3.5" />
+  </Icon>
+);
+
+export const RotateRightIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L20 9.4M20 4v5.4h-5.4" />
+  </Icon>
+);
+
+export const RotateLeftIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4 9.4M4 4v5.4h5.4" />
+  </Icon>
+);
+
+export const UndoIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M8.5 5 4 9.5 8.5 14M4.5 9.5h9a6 6 0 0 1 0 12H9" transform="translate(0 -1.5)" />
+  </Icon>
+);
+
+export const RedoIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M15.5 5 20 9.5 15.5 14M19.5 9.5h-9a6 6 0 0 0 0 12H15" transform="translate(0 -1.5)" />
+  </Icon>
+);

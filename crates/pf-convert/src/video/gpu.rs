@@ -294,7 +294,8 @@ impl Gpu {
                 o,
                 &[
                     ("c", "h264_nvenc"),
-                    ("preset", "p5"),
+                    // p5 ile kalite farkı en çok 0,14 VMAF; ekran kaydı gibi içerikte belirgin hızlı.
+                    ("preset", "p4"),
                     ("rc", "vbr"),
                     ("cq", "26"),
                     ("surfaces", "8"),
@@ -478,7 +479,15 @@ mod tests {
         let held = take(temp.path()).unwrap();
         assert_eq!(take(temp.path()).unwrap_err(), SlotError::Busy);
         drop(held);
-        assert!(take(temp.path()).is_ok());
+        // Aynı anda koşan başka bir test süreç açıyorsa, kilit tanıtıcısı `fork` ile `exec` arasında
+        // o süreçte de bir an açık kalır; kilit ancak o kapanınca boşalır.
+        let free = (0..200).any(|_| {
+            take(temp.path()).is_ok() || {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                false
+            }
+        });
+        assert!(free);
     }
 
     #[cfg(unix)]

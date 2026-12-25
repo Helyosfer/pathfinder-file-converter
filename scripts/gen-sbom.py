@@ -12,6 +12,7 @@ Kullanım:
 - Kullanıcının isteğe bağlı olarak Cisco'dan indirdiği OpenH264 ikilisi pakette yoktur: `excluded` ve
   açıklamasında "dağıtılmaz" notuyla yer alır.
 - Kaynak arşivinin SHA-256'sı biliniyorsa `hashes`'e, indirme adresi `externalReferences`'a yazılır.
+- Değiştirilmiş paketlerde (`modified`) özgün paket `pedigree`'de durur; adres değiştirilmiş kaynağındır.
 - Zaman damgası ve seri numarası kaynak commit'inden türetilir: aynı girdiden aynı çıktı.
 """
 import argparse
@@ -61,6 +62,11 @@ def component(c):
         refs.append({"type": "vcs", "url": c["repository"]})
     if refs:
         out["externalReferences"] = refs
+    if c.get("modified"):
+        original = {k: out[k] for k in ("type", "name", "version", "purl")}
+        original["externalReferences"] = [{"type": "distribution", "url": c["original_url"]}]
+        out["pedigree"] = {"ancestors": [original],
+                           "notes": f"Pathfinder'ın değiştirdiği kopya / modified copy: {c['modified']}"}
     if cls == "optional_user_download":
         out["description"] = ("Kullanıcının isteğiyle Cisco'dan indirilir; Pathfinder paketlerinde "
                               "dağıtılmaz / downloaded from Cisco on user request, not distributed")
@@ -109,6 +115,9 @@ def self_test():
         {"name": "openh264-cisco-binary", "version": "2.7.0", "ecosystem": "c-native",
          "distribution_class": "optional_user_download", "license_expression": "BSD-2-Clause"},
         {"name": "cc", "version": "1.0.0", "ecosystem": "cargo", "distribution_class": "build_or_dev_only"},
+        {"name": "motor", "version": "3.0.0", "ecosystem": "cargo", "distribution_class": "static_app_rust",
+         "source_url": "https://example.org/vendor/motor", "original_url": "https://example.org/motor.crate",
+         "modified": "vendor/motor/PATHFINDER.md"},
     ]}
     a = build(inv, "0" * 40, "0.1.0")
     b = build(inv, "0" * 40, "0.1.0")
@@ -119,6 +128,9 @@ def self_test():
     assert by["ffmpeg"]["hashes"][0]["content"] == "ab" * 32
     assert by["openh264-cisco-binary"]["scope"] == "excluded" and "dağıtılmaz" in by["openh264-cisco-binary"]["description"]
     assert by["cc"]["scope"] == "excluded"
+    assert by["motor"]["externalReferences"][0]["url"].endswith("vendor/motor") and "pedigree" not in by["serde"]
+    assert by["motor"]["pedigree"]["ancestors"][0]["externalReferences"][0]["url"].endswith("motor.crate")
+    assert "vendor/motor/PATHFINDER.md" in by["motor"]["pedigree"]["notes"]
     assert a["specVersion"] == "1.5" and a["metadata"]["component"]["version"] == "0.1.0"
     print("GEN_SBOM_SELF_TEST: PASS")
 

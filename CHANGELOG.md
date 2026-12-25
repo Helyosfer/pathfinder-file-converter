@@ -4,6 +4,39 @@ All notable changes to Pathfinder File Converter will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.2.0] - 2026-12-25
+
+Office documents, e-books and PDF pages. Linux `x86_64` and a Windows `x64` preview, as before.
+
+### Added
+- **Office documents.** Word, Excel, PowerPoint and OpenDocument (ODT, ODS) files, including templates and macro files, can be converted to PDF. The converter is part of Pathfinder: nothing else has to be installed and no other program is started. The result does not depend on the fonts of your computer, except for letters that Pathfinder's own fonts lack (such as Chinese or emoji). In Excel files, dates and numbers whose style is left to the computer are written in Turkish style if the region is Turkey and in US style elsewhere; the same goes for a paper size that the file does not name (A4 or US Letter). Parts that could not be carried over or had to change are listed next to the result. The old binary formats (.doc, .xls, .ppt) and password-protected files are not supported.
+- **E-books.** Word and ODT files can be saved as EPUB. Title, author, language, cover picture and the way the book is split into chapters can be set in a small window that shows the chapters it found.
+- **PDF pages.** Merge PDFs, reorder, rotate and remove pages, save every page on its own or take out selected pages. Bookmarks, links and form values are kept; the original files are not changed.
+- **Text subtitles stay with the video** when it is converted to MP4, MOV, MKV or WebM.
+- **Animated GIFs keep their animation** when they are compressed or converted to WebP. Very long or very large ones are turned into a single-frame WebP; the result says so.
+- **Fax (G3) and palette TIFF files**, and grey ones with transparency, can be opened.
+- **A more colourful interface.** Every file type has its own colour. In Settings you can choose between three looks: Folders (the default), Dial and Plain.
+
+### Changed
+- **The result says what did not make it.** Pathfinder now lists it when only the first frame of an animation, only the first sound track or only a part of a long video could be used, or when subtitles or a cover picture had to be left out.
+- **Screen recordings convert faster on NVIDIA cards.** The NVENC preset is now p4. In tests with synthetic clips, screen recordings and text encoded 56-77% faster; other videos took about the same time, with almost the same quality.
+- **Closing the window stops running jobs properly** and removes their unfinished files before the program ends.
+- **Turkish:** the setting that copies location and device details to the output now says so in its name. The file picker no longer shows an English filter name on Windows.
+
+### Fixed
+- **Scanned TIFF files no longer lose pages.** Only the first page of a TIFF with several pages was converted, without a word about the others. All pages now go into one PDF, or into a folder of pictures, and scans keep their real paper size.
+- **An animated GIF is no longer turned into a still picture** when it is compressed.
+- **Shrinking a picture never makes it bigger.** If it cannot get smaller, Pathfinder says so and leaves it alone.
+- **Windows:** *Delete the application data* in the uninstaller now also removes Pathfinder's own settings and usage counts.
+- **Drawings (SVG) are no longer offered for compression.** It always ended with an error. A profile with a size limit now leaves them alone.
+- **Profiles offer only document targets that exist** (PDF and EPUB).
+- **In a very narrow window** there is no second scroll bar any more, and the buttons for all files no longer slide under the section tab.
+
+### Security
+- **The conversion process can use at most three quarters of the computer's memory,** or 3 GB if that is more. A damaged or malicious picture, PDF or document now ends with a clear message instead of freezing the computer. On Linux the limit does not cover `pf-ffmpeg`, which handles videos.
+
 ## [0.1.0] - 2026-12-23
 
 First packaged release: `.AppImage`, `.deb` and `.tar.gz` for Linux `x86_64`, and a Windows `x64` preview.

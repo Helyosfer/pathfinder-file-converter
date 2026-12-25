@@ -17,10 +17,11 @@ use crate::raster::MAX_ALLOC;
 use crate::tonemap::{self, Hdr, Transfer};
 use crate::ConvertError;
 
+/// Resim, istenirse EXIF'i, dosyada başka kareler de var mı.
 pub(crate) fn decode(
     data: &[u8],
     keep: bool,
-) -> Result<(DynamicImage, Option<Vec<u8>>), ConvertError> {
+) -> Result<(DynamicImage, Option<Vec<u8>>, bool), ConvertError> {
     let mut jxl = JxlImage::builder()
         // Çözücünün iç tamponları için üst sınır: bozuk ya da kötü niyetli bir başlık makineyi
         // belleksiz bırakamasın.
@@ -87,6 +88,9 @@ pub(crate) fn decode(
         // Kesik dosya: ilk kare bile tamam değil.
         return Err(ConvertError::Decode);
     }
+    // Kesik dosyada yüklenen tek kare olabilir; başlık yine hareketli der.
+    let animated = jxl.num_loaded_keyframes() > 1
+        || !jxl.is_loading_done() && jxl.image_header().metadata.animation.is_some();
     let render = jxl.render_frame(0).map_err(|_| ConvertError::Decode)?;
     // Renk + saydamlık kanalları; siyah (CMYK) kanalı sRGB'ye çevrilirken renge katılmış olur.
     let mut stream = render.stream();
@@ -124,5 +128,6 @@ pub(crate) fn decode(
             None => img,
         },
         exif,
+        animated,
     ))
 }

@@ -12,7 +12,7 @@ use symphonia::core::codecs::audio::{AudioCodecId, AudioDecoder, AudioDecoderOpt
 use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, Track, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 
@@ -33,11 +33,15 @@ pub(crate) struct Info {
     /// Kaynak kayan noktalı PCM (32/64 bit float WAV).
     pub float: bool,
     pub total_frames: Option<u64>,
+    /// Dosyadaki ses parçaları; yalnız biri çözülür.
+    pub tracks: usize,
     pub tags: Tags,
 }
 
 pub(crate) struct Input {
     pub info: Info,
+    /// Dosyada okunan bölümün arkasına eklenmiş başka bir kayıt var.
+    pub more: bool,
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     track_id: u32,
@@ -95,6 +99,8 @@ impl Input {
                 _ => ConvertError::Decode,
             })?;
         let tags = tags::read(&mut *format, track_id);
+        let audio = |t: &&Track| t.track_type() == Some(TrackType::Audio);
+        let tracks = format.tracks().iter().filter(audio).count();
         // Yalnızca AAC'de: ısınma örnekleri olan tek yaygın MP4 ses kodlaması. Başka bir
         // kodlamada (ALAC) liste zaten sesin tamamını gösterir.
         let edit = (format.format_info().short_name == "isomp4" && params.codec == CODEC_ID_AAC)
@@ -111,8 +117,10 @@ impl Input {
                     .flatten(),
                 float: is_float(params.codec),
                 total_frames,
+                tracks,
                 tags,
             },
+            more: false,
             format,
             decoder,
             track_id,
@@ -193,7 +201,10 @@ impl Input {
                 }
                 // Biçimi değişen zincirli akış (ör. art arda eklenmiş OGG'ler): ilk bölümle
                 // yetinilir.
-                Err(SymError::ResetRequired) => return Ok(false),
+                Err(SymError::ResetRequired) => {
+                    self.more = true;
+                    return Ok(false);
+                }
                 Err(_) => return Err(ConvertError::Decode),
             };
             if packet.track_id != self.track_id {

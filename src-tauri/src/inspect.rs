@@ -123,14 +123,10 @@ mod tests {
     #[test]
     fn known_but_not_yet_supported() {
         let d = tempfile::tempdir().unwrap();
-        let p = d.path().join("a.docx");
-        std::fs::write(
-            &p,
-            b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0",
-        )
-        .unwrap();
+        let p = d.path().join("a.rtf");
+        std::fs::write(&p, b"{\\rtf1 merhaba}").unwrap();
         let info = inspect(&p, &Usage::in_memory(), 0);
-        assert_eq!(info.format, Some(Format::Docx));
+        assert_eq!(info.format, Some(Format::Rtf));
         assert_eq!(info.error, Some("notYet"));
     }
 

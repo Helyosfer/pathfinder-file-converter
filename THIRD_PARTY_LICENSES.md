@@ -1,7 +1,7 @@
 # Third-Party Licenses & Notices (Üçüncü Taraf Lisans Bildirimleri)
 
 > Bu dosya `scripts/gen-licenses.py --write` ile gerçek Linux `x86_64` dağıtım
-> grafiğinden otomatik üretilir ve CI tarafından denetlenir (`scripts/gen-licenses.py --check`).
+> grafiğinden otomatik üretilir ve `scripts/check.sh` içinde denetlenir (`scripts/gen-licenses.py --check`).
 > İkili paketlerde her dağıtılan bileşenin özgün telif/lisans/NOTICE metinleri `licenses/`
 > dizininde (`licenses/app/INDEX.md`, `licenses/ffmpeg/`, `licenses/lame/`, `licenses/openh264/`, `licenses/appimage/`,
 > `licenses/inventory.json`) ve karşılık kaynak bilgileri `SOURCE-OFFER.txt` içinde sunulur.
@@ -14,12 +14,12 @@ bağımlılık bulunmaz.
 
 | Sınıf | Sayı | Dağıtılan Paketler | Açıklama |
 |---|---:|---|---|
-| 1. Ana uygulamaya statik bağlanan Rust/yerel kod | 500 | `.tar.gz`, `AppImage`, `.deb` | `cargo tree --target x86_64-unknown-linux-gnu -e normal` (proc-macro hariç) |
+| 1. Ana uygulamaya statik bağlanan Rust/yerel kod | 614 | `.tar.gz`, `AppImage`, `.deb` | `cargo tree --target x86_64-unknown-linux-gnu -e normal` (proc-macro hariç) |
 | 2. Tauri arayüzüne gömülen JS/CSS/fontlar | 10 | `.tar.gz`, `AppImage`, `.deb` | React, React DOM, IBM Plex Sans (OFL-1.1), i18next, Tauri API |
 | 3. Ayrı yan ikili `pf-ffmpeg` bileşenleri | 11 | `.tar.gz`, `AppImage`, `.deb` | FFmpeg 9.1 (LGPL-2.1+), henüz sürüme girmemiş 29 upstream düzeltmesiyle (`scripts/ffmpeg/patches`) + statik kodlayıcı/çözücüler |
 | 4. Ayrı yüklenen `libmp3lame.so.0` | 1 | `.tar.gz`, `AppImage`, `.deb` | Yamasız LAME 4.1 (LGPL-2.0+), `dlopen` ile dinamik yüklenir |
 | 5. AppImage çalışma zamanı ve statik kütüphaneleri | 7 | Yalnızca `AppImage` | `type2-runtime` 20251108 + musl, libfuse 3.15.0 (LGPL-2.1), squashfuse, zstd, zlib, mimalloc |
-| 6. Yalnızca derleme/test/diğer hedef araçları | 397 | Dağıtılmaz | proc-macro, build/dev crate'ler, npm devDependencies (`lightningcss` vb.), `meson`/`ninja` |
+| 6. Yalnızca derleme/test/diğer hedef araçları | 407 | Dağıtılmaz | proc-macro, build/dev crate'ler, npm devDependencies (`lightningcss` vb.), `meson`/`ninja` |
 | 7. Sistem kütüphaneleri | 7 | Dağıtılmaz (OS sağlar) | `glibc >= 2.35`, `libwebkit2gtk-4.1`, `libgtk-3`, `libsoup-3.0`, `libdbus-1` vb. |
 
 ## 1. Ayrı Yan İkili, Paylaşımlı Kütüphane ve AppImage Çalışma Zamanı
@@ -29,11 +29,11 @@ bağımlılık bulunmaz.
 - **LAME 4.1** — **LGPL-2.0-or-later** (`SHA-256: 9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11`)
 - Üst kaynak: https://downloads.sourceforge.net/project/lame/lame/4.1/lame-4.1.tar.gz
 - Ana `pathfinder` ikilisine statik bağlanmaz; çalışma zamanında `dlopen` ile yüklenir ve kullanıcı tarafından uyumlu bir derlemeyle değiştirilebilir.
-- Özgün metin: `licenses/lame/lame-4.1-COPYING`; karşılık kaynak arşivi: `pathfinder-0.1.0-corresponding-source.tar.gz`.
+- Özgün metin: `licenses/lame/lame-4.1-COPYING`; karşılık kaynak arşivi: `pathfinder-0.2.0-corresponding-source.tar.gz`.
 
 ### B. `pf-ffmpeg` Yan İkilisi (`scripts/build-ffmpeg.sh`)
 
-`pf-ffmpeg`, ana sürece bağlanmayan ayrı bir yürütülebilir yan ikilidir (`--disable-gpl`, `--disable-nonfree`, `--disable-version3`, `--disable-network`, yalnızca `file`/`pipe`). Özgün lisans metinleri ve `buildconf.txt` her pakette `licenses/ffmpeg/` altında, tam karşılık kaynaklar `pathfinder-0.1.0-corresponding-source.tar.gz` içinde sunulur.
+`pf-ffmpeg`, ana sürece bağlanmayan ayrı bir yürütülebilir yan ikilidir (`--disable-gpl`, `--disable-nonfree`, `--disable-version3`, `--disable-network`, yalnızca `file`/`pipe`). Özgün lisans metinleri ve `buildconf.txt` her pakette `licenses/ffmpeg/` altında, tam karşılık kaynaklar `pathfinder-0.2.0-corresponding-source.tar.gz` içinde sunulur.
 
 | Bileşen | Sürüm | Lisans | Üst Kaynak | Arşiv SHA-256 |
 |---|---|---|---|---|
@@ -60,7 +60,7 @@ bağımlılık bulunmaz.
 ### C. AppImage Çalışma Zamanı (Yalnızca `.AppImage` — `type2-runtime` 20251108)
 
 - İkili SHA-256: `2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d` | Kaynak arşivi SHA-256: `4c4f6df4647c9f01f871d7edd3716d8aeeffda9d22ffbebe3fccd95a6ab52c95`
-- Özgün tam lisans metni (`Copyright (c) 2004-23 probonopd` ve üçüncü taraf listesi dahil) ile tüm statik kütüphane bildirimleri `licenses/appimage/` altında, `type2-runtime` + `libfuse 3.15.0` + `squashfuse 0.5.2` karşılık kaynakları ve yeniden bağlama adımları `pathfinder-0.1.0-corresponding-source.tar.gz` içinde sunulur.
+- Özgün tam lisans metni (`Copyright (c) 2004-23 probonopd` ve üçüncü taraf listesi dahil) ile tüm statik kütüphane bildirimleri `licenses/appimage/` altında, `type2-runtime` + `libfuse 3.15.0` + `squashfuse 0.5.2` karşılık kaynakları ve yeniden bağlama adımları `pathfinder-0.2.0-corresponding-source.tar.gz` içinde sunulur.
 
 | Bileşen | Sürüm | Lisans | Özgün Bildirim Dosyası (`licenses/appimage/`) |
 |---|---|---|---|
@@ -89,9 +89,27 @@ bağımlılık bulunmaz.
 | `react-i18next` | `18.0.4` | MIT | Özgün paket LICENSE/NOTICE metni |
 | `scheduler` | `0.28.0` | MIT | Meta Platforms, Inc. telifi + tam MIT metni |
 
+Word, Excel, PowerPoint ve OpenDocument belgeleri için ana programa gömülen yazı tipleri (`crates/pf-office/fonts`; tam metinler `licenses/app/fonts/`):
+
+| Yazı tipi | Sürüm | Lisans | Dosya | Not |
+|---|---|---|---:|---|
+| Caladea | `1.002` | Apache-2.0 | 4 | Değiştirilmedi |
+| Carlito | `1.103` | OFL-1.1 | 4 | Değiştirilmedi |
+| DejaVu Sans | `2.37` | Bitstream-Vera | 4 | Değiştirilmedi |
+| Liberation Fonts | `2.1.5` | OFL-1.1 | 12 | Değiştirilmedi |
+| Pathfinder Narrow Sans | `1.0` | OFL-1.1 | 4 | Liberation Sans 2.1.5'ten daraltılmış, adı değiştirilmiş sürüm (`scripts/fonts/make-narrow.py`) |
+| STIX Two Math | `2.12` | OFL-1.1 | 1 | Değiştirilmedi |
+
+Aynı motora gömülen, başka projelerden alınmış veri tabloları (`crates/pf-office`; özgün NOTICE ve lisans metinleri `licenses/app/data/`):
+
+| Kaynak | Sürüm | Lisans | Tablolar | Alınan |
+|---|---|---|---|---|
+| [docx4j](https://github.com/plutext/docx4j/tree/docx4j-17.3.0) | `17.3.0` | Apache-2.0 | `fonts/satir-olculeri.txt`, `src/lookalikes.txt`, `src/drawing/warps.txt` | Yazı tiplerinin satır ölçüleri (`word-line-metrics.properties`; `lookalikes.txt`te bir bölümü) ve ECMA-376'nın eğri yazı tanımları (`presetTextWarpDefinitions.xml`), başka biçimde yazılmış |
+| [apache-poi](https://github.com/apache/poi/tree/REL_5_5_1) | `5.5.1` | Apache-2.0 | `src/drawing/presets.txt` | ECMA-376'nın hazır şekil tanımları (`presetShapeDefinitions.xml`), başka biçimde yazılmış |
+
 ### B. Dağıtılan Linux Çalışma Zamanı MPL-2.0 Bileşenleri (MPL-2.0 §3.2)
 
-Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paketi aşağıdadır. Pathfinder bu paketlerin hiçbirinde kaynak dosyası değişikliği yapmaz (`modifications: none`); her paketin tam kaynak arşivi aşağıdaki sabitlenmiş crates.io adreslerinden ve `pathfinder-0.1.0-corresponding-source.tar.gz` içindeki `mpl-crates/` dizininden erişilebilir.
+Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paketi aşağıdadır. Pathfinder bu paketlerin hiçbirinde kaynak dosyası değişikliği yapmaz (`modifications: none`); her paketin tam kaynak arşivi aşağıdaki sabitlenmiş crates.io adreslerinden ve `pathfinder-0.2.0-corresponding-source.tar.gz` içindeki `mpl-crates/` dizininden erişilebilir.
 *(Not: `1` derleme-zamanı proc-macro crate'i [`cssparser-macros`] ve `12` yalnızca geliştirme/derleme aracı npm paketi [`lightningcss*`] son ikiliye gömülmez.)*
 
 | Crate | Sürüm | Değişiklik | Kaynak Arşivi (crates.io) |
@@ -120,11 +138,11 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 
 ### C. Diğer Özel Bildirimler
 
-- **SIL Open Font License 1.1** (`https://openfontlicense.org/`): `@fontsource/ibm-plex-sans` (5.3.1) — IBM Corp. telif bildirimi ve tam OFL 1.1 metni `licenses/app/frontend/` içinde sunulur.
+- **SIL Open Font License 1.1** (`https://openfontlicense.org/`): `@fontsource/ibm-plex-sans` (5.3.1) — IBM Corp. telif bildirimi ve tam OFL 1.1 metni `licenses/app/frontend/` içinde sunulur. Carlito, Liberation, Pathfinder Narrow Sans ve STIX Two Math metinleri `licenses/app/fonts/` içindedir.
 - **Independent JPEG Group (IJG):** `mozjpeg` (0.10.13), `mozjpeg-sys` (2.2.3) — *"This software is based in part on the work of the Independent JPEG Group."*
 - **Unicode-3.0** (`https://www.unicode.org/license.txt`): `icu_*`, `unicode-normalization`, `yoke`, `zerovec` vb. (özgün metinler `licenses/app/notices/` içinde).
 
-## 3. Ana Uygulamaya Statik Bağlanan Rust Bağımlılıkları (`x86_64-unknown-linux-gnu`, 500 paket)
+## 3. Ana Uygulamaya Statik Bağlanan Rust Bağımlılıkları (`x86_64-unknown-linux-gnu`, 614 paket)
 
 | Paket | Sürüm | SPDX İfadesi | Seçilen Lisans |
 |---|---|---|---|
@@ -140,6 +158,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `alloc-stdlib` | `0.3.0` | BSD-3-Clause | BSD-3-Clause |
 | `anyhow` | `1.0.105` | MIT OR Apache-2.0 | MIT |
 | `aotuv_lancer_vorbis_sys` | `0.1.6` | BSD-3-Clause | BSD-3-Clause |
+| `approx` | `0.5.1` | Apache-2.0 | Apache-2.0 |
 | `archmage` | `0.9.33` | MIT OR Apache-2.0 | MIT |
 | `arrayref` | `0.3.9` | BSD-2-Clause | BSD-2-Clause |
 | `arrayvec` | `0.7.9` | MIT OR Apache-2.0 | MIT |
@@ -162,10 +181,15 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `avif-decode` | `3.0.0` | BSD-3-Clause | BSD-3-Clause |
 | `avif-parse` | `2.1.0` | MPL-2.0 | MPL-2.0 |
 | `avif-serialize` | `0.8.9` | BSD-3-Clause | BSD-3-Clause |
+| `az` | `1.3.0` | MIT/Apache-2.0 | MIT |
 | `base64` | `0.22.1` | MIT OR Apache-2.0 | MIT |
 | `base64` | `0.23.1` | MIT OR Apache-2.0 | MIT |
+| `biblatex` | `0.12.0` | MIT OR Apache-2.0 | MIT |
+| `bincode` | `1.3.3` | MIT | MIT |
 | `bit-set` | `0.11.1` | Apache-2.0 OR MIT | MIT |
+| `bit-set` | `0.8.0` | Apache-2.0 OR MIT | MIT |
 | `bit-vec` | `0.10.2` | Apache-2.0 OR MIT | MIT |
+| `bit-vec` | `0.8.0` | Apache-2.0 OR MIT | MIT |
 | `bitflags` | `1.3.2` | MIT/Apache-2.0 | MIT |
 | `bitflags` | `2.13.2` | MIT OR Apache-2.0 | MIT |
 | `bitreader` | `0.3.11` | MIT OR Apache-2.0 | MIT |
@@ -178,6 +202,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `brotli` | `9.1.6` | BSD-3-Clause AND MIT | BSD-3-Clause AND MIT |
 | `brotli-decompressor` | `5.0.3` | BSD-3-Clause/MIT | MIT |
 | `brotli-decompressor` | `6.4.2` | BSD-3-Clause/MIT | MIT |
+| `bumpalo` | `3.20.4` | MIT OR Apache-2.0 | MIT |
 | `by_address` | `1.2.1` | MIT OR Apache-2.0 | MIT |
 | `bytemuck` | `1.25.2` | Zlib OR Apache-2.0 OR MIT | MIT |
 | `byteorder` | `1.5.1` | Unlicense OR MIT | MIT |
@@ -193,11 +218,21 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `cfb` | `0.14.0` | MIT | MIT |
 | `cfb` | `0.7.3` | MIT | MIT |
 | `cfg-if` | `1.0.5` | MIT OR Apache-2.0 | MIT |
+| `chinese-number` | `0.7.8` | MIT | MIT |
+| `chinese-variant` | `1.1.6` | MIT | MIT |
+| `ciborium` | `0.2.2` | Apache-2.0 | Apache-2.0 |
+| `ciborium-io` | `0.2.2` | Apache-2.0 | Apache-2.0 |
+| `ciborium-ll` | `0.2.2` | Apache-2.0 | Apache-2.0 |
 | `cipher` | `0.5.2` | MIT OR Apache-2.0 | MIT |
+| `citationberg` | `0.7.0` | MIT OR Apache-2.0 | MIT |
+| `cobs` | `0.3.0` | MIT OR Apache-2.0 | MIT |
+| `codex` | `0.3.0` | Apache-2.0 | Apache-2.0 |
 | `color` | `0.3.3` | Apache-2.0 OR MIT | MIT |
 | `color_quant` | `1.1.0` | MIT | MIT |
+| `comemo` | `0.5.1` | MIT OR Apache-2.0 | MIT |
 | `concurrent-queue` | `2.5.0` | Apache-2.0 OR MIT | MIT |
 | `const-oid` | `0.10.3` | Apache-2.0 OR MIT | MIT |
+| `constant_time_eq` | `0.6.2` | CC0-1.0 OR MIT-0 OR Apache-2.0 | Apache-2.0 |
 | `cookie` | `0.18.4` | MIT OR Apache-2.0 | MIT |
 | `core_detect` | `1.0.0` | MIT/Apache-2.0 | MIT |
 | `core_maths` | `0.1.1` | MIT | MIT |
@@ -210,6 +245,8 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `crossbeam-utils` | `0.8.23` | MIT OR Apache-2.0 | MIT |
 | `crypto-common` | `0.2.2` | MIT OR Apache-2.0 | MIT |
 | `cssparser` | `0.38.0` | MPL-2.0 | MPL-2.0 |
+| `csv` | `1.4.0` | Unlicense/MIT | MIT |
+| `csv-core` | `0.1.13` | Unlicense/MIT | MIT |
 | `ctor` | `1.0.15` | Apache-2.0 OR MIT | MIT |
 | `darling` | `0.24.1` | MIT | MIT |
 | `darling_core` | `0.24.1` | MIT | MIT |
@@ -228,10 +265,12 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `dunce` | `1.0.5` | CC0-1.0 OR MIT-0 OR Apache-2.0 | Apache-2.0 |
 | `dyn-clone` | `1.0.20` | MIT OR Apache-2.0 | MIT |
 | `ecb` | `0.2.1` | MIT OR Apache-2.0 | MIT |
+| `ecow` | `0.2.6` | MIT OR Apache-2.0 | MIT |
 | `either` | `1.19.0` | MIT OR Apache-2.0 | MIT |
 | `encoding_rs` | `0.8.44` | (Apache-2.0 OR MIT) AND BSD-3-Clause | BSD-3-Clause AND MIT |
 | `endi` | `1.1.1` | MIT | MIT |
 | `enough` | `0.4.5` | MIT OR Apache-2.0 | MIT |
+| `enum-ordinalize` | `4.4.2` | MIT | MIT |
 | `enumflags2` | `0.7.12` | MIT OR Apache-2.0 | MIT |
 | `equator` | `0.4.2` | MIT | MIT |
 | `equivalent` | `1.0.3` | Apache-2.0 OR MIT | MIT |
@@ -243,10 +282,12 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `exoquant` | `0.2.0` | MIT | MIT |
 | `extended` | `0.1.0` | MIT | MIT |
 | `fallible_collections` | `0.5.2` | MIT OR Apache-2.0 | MIT |
+| `fancy-regex` | `0.16.2` | MIT | MIT |
 | `fast-ssim2` | `0.10.1` | BSD-2-Clause AND BSD-3-Clause AND MIT | BSD-2-Clause AND BSD-3-Clause AND MIT |
 | `fastrand` | `2.5.0` | Apache-2.0 OR MIT | MIT |
 | `fax` | `0.2.7` | MIT | MIT |
 | `fdeflate` | `0.3.7` | MIT OR Apache-2.0 | MIT |
+| `fearless_simd` | `0.4.1` | Apache-2.0 OR MIT | MIT |
 | `fearless_simd` | `1.3.0` | Apache-2.0 OR MIT | MIT |
 | `field-offset` | `0.3.7` | MIT OR Apache-2.0 | MIT |
 | `flate2` | `1.1.11` | MIT OR Apache-2.0 | MIT |
@@ -282,6 +323,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `gio-sys` | `0.22.11` | MIT | MIT |
 | `glib` | `0.22.11` | MIT | MIT |
 | `glib-sys` | `0.22.11` | MIT | MIT |
+| `glidesort` | `0.1.2` | MIT OR Apache-2.0 | MIT |
 | `glob` | `0.3.4` | MIT OR Apache-2.0 | MIT |
 | `gobject-sys` | `0.22.9` | MIT | MIT |
 | `gtk` | `0.19.0` | MIT | MIT |
@@ -290,15 +332,25 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `half` | `2.7.1` | MIT OR Apache-2.0 | MIT |
 | `hashbrown` | `0.12.3` | MIT OR Apache-2.0 | MIT |
 | `hashbrown` | `0.17.2` | MIT OR Apache-2.0 | MIT |
+| `hayagriva` | `0.10.1` | MIT OR Apache-2.0 | MIT |
 | `hayro` | `0.10.0` | Apache-2.0 OR MIT | MIT |
+| `hayro` | `0.7.1` | Apache-2.0 OR MIT | MIT |
+| `hayro-ccitt` | `0.3.0` | Apache-2.0 OR MIT | MIT |
+| `hayro-ccitt` | `0.4.0` | Apache-2.0 OR MIT | MIT |
 | `hayro-ccitt` | `0.6.0` | Apache-2.0 OR MIT | MIT |
 | `hayro-cmap` | `0.1.2` | Apache-2.0 OR MIT | MIT |
 | `hayro-font` | `0.6.0` | Apache-2.0 OR MIT | MIT |
 | `hayro-interpret` | `0.10.0` | Apache-2.0 OR MIT | MIT |
+| `hayro-interpret` | `0.7.0` | Apache-2.0 OR MIT | MIT |
+| `hayro-jbig2` | `0.3.1` | Apache-2.0 OR MIT | MIT |
 | `hayro-jbig2` | `0.5.0` | Apache-2.0 OR MIT | MIT |
+| `hayro-jpeg2000` | `0.3.5` | Apache-2.0 OR MIT | MIT |
 | `hayro-jpeg2000` | `0.6.0` | Apache-2.0 OR MIT | MIT |
 | `hayro-postscript` | `0.2.0` | Apache-2.0 OR MIT | MIT |
+| `hayro-svg` | `0.7.0` | Apache-2.0 OR MIT | MIT |
 | `hayro-syntax` | `0.10.0` | Apache-2.0 OR MIT | MIT |
+| `hayro-syntax` | `0.7.2` | Apache-2.0 OR MIT | MIT |
+| `hayro-write` | `0.7.0` | Apache-2.0 OR MIT | MIT |
 | `heck` | `0.5.0` | MIT OR Apache-2.0 | MIT |
 | `heifer-hevc-dec` | `1.7.0` | MIT OR Apache-2.0 | MIT |
 | `hex` | `0.4.3` | MIT OR Apache-2.0 | MIT |
@@ -307,14 +359,24 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `http` | `1.6.0` | MIT OR Apache-2.0 | MIT |
 | `httparse` | `1.10.1` | MIT OR Apache-2.0 | MIT |
 | `hybrid-array` | `0.4.16` | MIT OR Apache-2.0 | MIT |
+| `hypher` | `0.1.8` | MIT OR Apache-2.0 | MIT |
 | `ico` | `0.6.0` | MIT | MIT |
+| `icu_collator` | `2.4.1` | Unicode-3.0 | Unicode-3.0 |
+| `icu_collator_data` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
 | `icu_collections` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
+| `icu_locale` | `2.4.1` | Unicode-3.0 | Unicode-3.0 |
 | `icu_locale_core` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
+| `icu_locale_data` | `2.4.1` | Unicode-3.0 | Unicode-3.0 |
+| `icu_locale_fallback` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
+| `icu_locale_fallback_data` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
 | `icu_normalizer` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
 | `icu_normalizer_data` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
 | `icu_properties` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
 | `icu_properties_data` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
 | `icu_provider` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
+| `icu_provider_blob` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
+| `icu_segmenter` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
+| `icu_segmenter_data` | `2.4.0` | Unicode-3.0 | Unicode-3.0 |
 | `id3` | `1.17.6` | MIT | MIT |
 | `ident_case` | `1.0.1` | MIT/Apache-2.0 | MIT |
 | `idna` | `1.1.0` | MIT OR Apache-2.0 | MIT |
@@ -322,6 +384,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `image` | `0.25.10` | MIT OR Apache-2.0 | MIT |
 | `image-webp` | `0.2.5` | MIT OR Apache-2.0 | MIT |
 | `imagesize` | `0.13.0` | MIT | MIT |
+| `imagesize` | `0.14.0` | MIT | MIT |
 | `imgref` | `1.12.3` | CC0-1.0 OR Apache-2.0 | Apache-2.0 |
 | `indexmap` | `1.9.3` | Apache-2.0 OR MIT | MIT |
 | `indexmap` | `2.15.0` | Apache-2.0 OR MIT | MIT |
@@ -349,7 +412,10 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `jxl-render` | `0.12.4` | MIT OR Apache-2.0 | MIT |
 | `jxl-threadpool` | `1.0.0` | MIT OR Apache-2.0 | MIT |
 | `jxl-vardct` | `0.11.1` | MIT OR Apache-2.0 | MIT |
+| `kamadak-exif` | `0.6.2` | BSD-2-Clause | BSD-2-Clause |
 | `keyboard-types` | `0.8.3` | MIT OR Apache-2.0 | MIT |
+| `krilla` | `0.8.2` | MIT OR Apache-2.0 | MIT |
+| `krilla-svg` | `0.8.1` | MIT OR Apache-2.0 | MIT |
 | `kurbo` | `0.11.3` | Apache-2.0 OR MIT | MIT |
 | `kurbo` | `0.13.2` | Apache-2.0 OR MIT | MIT |
 | `lazy_static` | `1.5.1` | MIT OR Apache-2.0 | MIT |
@@ -364,7 +430,9 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `libwebp-sys` | `0.9.6` | MIT | MIT |
 | `linear-srgb` | `0.6.15` | MIT OR Apache-2.0 | MIT |
 | `linebender_resource_handle` | `0.1.1` | Apache-2.0 OR MIT | MIT |
+| `linked-hash-map` | `0.5.6` | MIT/Apache-2.0 | MIT |
 | `linux-raw-sys` | `0.12.1` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT |
+| `lipsum` | `0.9.1` | MIT | MIT |
 | `litemap` | `0.8.3` | Unicode-3.0 | Unicode-3.0 |
 | `lock_api` | `0.4.14` | MIT OR Apache-2.0 | MIT |
 | `log` | `0.4.35` | MIT OR Apache-2.0 | MIT |
@@ -385,6 +453,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `mozjpeg` | `0.10.13` | IJG | IJG |
 | `mozjpeg-sys` | `2.2.3` | IJG AND Zlib AND BSD-3-Clause | BSD-3-Clause AND IJG AND Zlib |
 | `muda` | `0.22.3` | Apache-2.0 OR MIT | MIT |
+| `mutate_once` | `0.1.2` | BSD-2-Clause | BSD-2-Clause |
 | `new_debug_unreachable` | `1.0.6` | MIT | MIT |
 | `no_std_io2` | `0.9.4` | Apache-2.0 OR MIT | MIT |
 | `nom` | `8.0.0` | MIT | MIT |
@@ -410,6 +479,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `parking_lot` | `0.12.5` | MIT OR Apache-2.0 | MIT |
 | `parking_lot_core` | `0.9.12` | MIT OR Apache-2.0 | MIT |
 | `pdf-writer` | `0.12.1` | MIT OR Apache-2.0 | MIT |
+| `pdf-writer` | `0.15.0` | MIT OR Apache-2.0 | MIT |
 | `peniko` | `0.6.1` | Apache-2.0 OR MIT | MIT |
 | `percent-encoding` | `2.3.2` | MIT OR Apache-2.0 | MIT |
 | `phf` | `0.13.1` | MIT | MIT |
@@ -427,21 +497,29 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `png` | `0.18.1` | MIT OR Apache-2.0 | MIT |
 | `polling` | `3.12.0` | Apache-2.0 OR MIT | MIT |
 | `polycool` | `0.4.0` | MIT OR Apache-2.0 | MIT |
+| `portable-atomic` | `1.15.0` | Apache-2.0 OR MIT | MIT |
+| `postcard` | `1.2.0` | MIT OR Apache-2.0 | MIT |
 | `potential_utf` | `0.1.6` | Unicode-3.0 | Unicode-3.0 |
 | `powerfmt` | `0.2.1` | MIT OR Apache-2.0 | MIT |
+| `ppv-lite86` | `0.2.21` | MIT OR Apache-2.0 | MIT |
 | `precomputed-hash` | `0.1.1` | MIT | MIT |
 | `primal-check` | `0.3.4` | MIT OR Apache-2.0 | MIT |
 | `proc-macro-crate` | `3.5.0` | MIT OR Apache-2.0 | MIT |
 | `proc-macro2` | `1.0.107` | MIT OR Apache-2.0 | MIT |
 | `profiling` | `1.0.18` | MIT OR Apache-2.0 | MIT |
+| `psm` | `0.1.32` | MIT OR Apache-2.0 | MIT |
 | `pxfm` | `0.2.2` | BSD-3-Clause OR Apache-2.0 | Apache-2.0 |
 | `quantette` | `0.6.0` | MIT OR Apache-2.0 | MIT |
 | `quick-error` | `2.0.1` | MIT/Apache-2.0 | MIT |
+| `quick-xml` | `0.38.4` | MIT | MIT |
 | `quick-xml` | `0.42.0` | MIT | MIT |
 | `quote` | `1.0.47` | MIT OR Apache-2.0 | MIT |
 | `radium` | `0.7.0` | MIT | MIT |
 | `rand` | `0.10.5` | MIT OR Apache-2.0 | MIT |
+| `rand` | `0.8.8` | MIT OR Apache-2.0 | MIT |
+| `rand_chacha` | `0.3.1` | MIT OR Apache-2.0 | MIT |
 | `rand_core` | `0.10.1` | MIT OR Apache-2.0 | MIT |
+| `rand_core` | `0.6.4` | MIT OR Apache-2.0 | MIT |
 | `rand_xoshiro` | `0.8.2` | MIT OR Apache-2.0 | MIT |
 | `rangemap` | `1.9.0` | MIT/Apache-2.0 | MIT |
 | `rav1d` | `1.1.0` | BSD-2-Clause | BSD-2-Clause |
@@ -459,11 +537,14 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `regex-lite` | `0.1.9` | MIT OR Apache-2.0 | MIT |
 | `regex-syntax` | `0.8.12` | MIT OR Apache-2.0 | MIT |
 | `resvg` | `0.45.1` | Apache-2.0 OR MIT | MIT |
+| `resvg` | `0.47.0` | Apache-2.0 OR MIT | MIT |
 | `rfd` | `0.18.0` | MIT | MIT |
 | `rgb` | `0.8.53` | MIT | MIT |
 | `ring` | `0.17.14` | Apache-2.0 AND ISC | Apache-2.0 AND ISC |
+| `roman-numerals-rs` | `3.1.0` | 0BSD OR CC0-1.0 | 0BSD |
 | `roxmltree` | `0.20.0` | MIT OR Apache-2.0 | MIT |
 | `roxmltree` | `0.21.3` | MIT OR Apache-2.0 | MIT |
+| `rust_decimal` | `1.43.0` | MIT | MIT |
 | `rustc-hash` | `2.1.5` | Apache-2.0 OR MIT | MIT |
 | `rustfft` | `6.4.1` | MIT OR Apache-2.0 | MIT |
 | `rustix` | `1.1.6` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT |
@@ -483,8 +564,11 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `serde_core` | `1.0.230` | MIT OR Apache-2.0 | MIT |
 | `serde_derive_internals` | `0.29.1` | MIT OR Apache-2.0 | MIT |
 | `serde_json` | `1.0.157` | MIT OR Apache-2.0 | MIT |
+| `serde_path_to_error` | `0.1.20` | MIT OR Apache-2.0 | MIT |
+| `serde_spanned` | `0.6.9` | MIT OR Apache-2.0 | MIT |
 | `serde_spanned` | `1.1.3` | MIT OR Apache-2.0 | MIT |
 | `serde_with` | `3.25.0` | MIT OR Apache-2.0 | MIT |
+| `serde_yaml` | `0.9.34+deprecated` | MIT OR Apache-2.0 | MIT |
 | `serialize-to-javascript` | `0.1.2` | MIT OR Apache-2.0 | MIT |
 | `servo_arc` | `0.5.0` | MIT OR Apache-2.0 | MIT |
 | `sha2` | `0.11.3` | MIT OR Apache-2.0 | MIT |
@@ -500,17 +584,21 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `smallvec` | `1.16.7` | MIT OR Apache-2.0 | MIT |
 | `soup3` | `0.9.0` | MIT | MIT |
 | `soup3-sys` | `0.9.0` | MIT | MIT |
+| `spin` | `0.9.9` | MIT | MIT |
 | `stable_deref_trait` | `1.2.1` | MIT OR Apache-2.0 | MIT |
+| `stacker` | `0.1.25` | MIT OR Apache-2.0 | MIT |
 | `strength_reduce` | `0.2.4` | MIT OR Apache-2.0 | MIT |
 | `strict-num` | `0.1.1` | MIT | MIT |
 | `string_cache` | `0.11.0` | MIT OR Apache-2.0 | MIT |
 | `stringprep` | `0.1.5` | MIT/Apache-2.0 | MIT |
 | `strsim` | `0.11.1` | MIT | MIT |
 | `strum` | `0.26.3` | MIT | MIT |
+| `strum` | `0.27.2` | MIT | MIT |
 | `subsetter` | `0.2.6` | MIT OR Apache-2.0 | MIT |
 | `subtle` | `2.6.1` | BSD-3-Clause | BSD-3-Clause |
 | `svg2pdf` | `0.13.0` | MIT OR Apache-2.0 | MIT |
 | `svgtypes` | `0.15.3` | Apache-2.0 OR MIT | MIT |
+| `svgtypes` | `0.16.2` | Apache-2.0 OR MIT | MIT |
 | `symphonia` | `0.6.1` | MPL-2.0 | MPL-2.0 |
 | `symphonia-adapter-libopus` | `0.3.0` | MIT OR Apache-2.0 | MIT |
 | `symphonia-bundle-flac` | `0.6.1` | MPL-2.0 | MPL-2.0 |
@@ -531,6 +619,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `syn` | `2.0.119` | MIT OR Apache-2.0 | MIT |
 | `syn` | `3.0.10` | MIT OR Apache-2.0 | MIT |
 | `synstructure` | `0.14.0` | MIT | MIT |
+| `syntect` | `5.3.0` | MIT | MIT |
 | `tao` | `0.38.0` | Apache-2.0 | Apache-2.0 |
 | `tap` | `1.0.1` | MIT | MIT |
 | `tauri` | `2.13.1` | Apache-2.0 OR MIT | MIT |
@@ -542,50 +631,88 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `tauri-runtime-wry` | `2.14.0` | Apache-2.0 OR MIT | MIT |
 | `tauri-utils` | `2.11.1` | Apache-2.0 OR MIT | MIT |
 | `tendril` | `0.5.1` | MIT OR Apache-2.0 | MIT |
+| `thin-vec` | `0.2.21` | MIT OR Apache-2.0 | MIT |
 | `thiserror` | `2.0.21` | MIT OR Apache-2.0 | MIT |
 | `tiff` | `0.11.3` | MIT | MIT |
 | `time` | `0.3.55` | MIT OR Apache-2.0 | MIT |
 | `time-core` | `0.1.9` | MIT OR Apache-2.0 | MIT |
 | `tiny-skia` | `0.11.4` | BSD-3-Clause | BSD-3-Clause |
+| `tiny-skia` | `0.12.0` | BSD-3-Clause | BSD-3-Clause |
 | `tiny-skia-path` | `0.11.4` | BSD-3-Clause | BSD-3-Clause |
+| `tiny-skia-path` | `0.12.0` | BSD-3-Clause | BSD-3-Clause |
 | `tinystr` | `0.8.5` | Unicode-3.0 | Unicode-3.0 |
 | `tinyvec` | `1.13.3` | Zlib OR Apache-2.0 OR MIT | MIT |
 | `to_method` | `1.1.0` | CC0-1.0 | CC0-1.0 |
 | `tokio` | `1.54.2` | MIT | MIT |
+| `toml` | `0.8.23` | MIT OR Apache-2.0 | MIT |
 | `toml` | `1.2.3+spec-1.1.0` | MIT OR Apache-2.0 | MIT |
+| `toml_datetime` | `0.6.11` | MIT OR Apache-2.0 | MIT |
 | `toml_datetime` | `1.1.3+spec-1.1.0` | MIT OR Apache-2.0 | MIT |
+| `toml_edit` | `0.22.27` | MIT OR Apache-2.0 | MIT |
 | `toml_edit` | `0.25.22+spec-1.1.0` | MIT OR Apache-2.0 | MIT |
 | `toml_parser` | `1.1.7+spec-1.1.0` | MIT OR Apache-2.0 | MIT |
+| `toml_write` | `0.1.2` | MIT OR Apache-2.0 | MIT |
 | `toml_writer` | `1.2.0+spec-1.1.0` | MIT OR Apache-2.0 | MIT |
 | `tracing` | `0.1.45` | MIT | MIT |
 | `tracing-core` | `0.1.37` | MIT | MIT |
 | `transpose` | `0.2.3` | MIT OR Apache-2.0 | MIT |
 | `ttf-parser` | `0.25.1` | MIT OR Apache-2.0 | MIT |
+| `two-face` | `0.4.5` | MIT OR Apache-2.0 | MIT |
+| `typed-arena` | `2.0.2` | MIT | MIT |
+| `typed-path` | `0.13.0` | MIT OR Apache-2.0 | MIT |
 | `typeid` | `1.0.3` | MIT OR Apache-2.0 | MIT |
 | `typenum` | `1.20.1` | MIT OR Apache-2.0 | MIT |
+| `typst` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-assets` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-eval` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-html` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-layout` (değiştirildi: `vendor/typst-layout/PATHFINDER.md`) | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-library` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-pdf` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-realize` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-svg` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-syntax` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-timing` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `typst-utils` | `0.15.1` | Apache-2.0 | Apache-2.0 |
+| `unic-langid` | `0.9.6` | MIT OR Apache-2.0 | MIT |
+| `unic-langid-impl` | `0.9.6` | MIT OR Apache-2.0 | MIT |
+| `unic-langid-macros` | `0.9.6` | MIT OR Apache-2.0 | MIT |
 | `unicode-bidi` | `0.3.18` | MIT OR Apache-2.0 | MIT |
 | `unicode-bidi-mirroring` | `0.4.0` | MIT/Apache-2.0 | MIT |
 | `unicode-ccc` | `0.4.0` | MIT/Apache-2.0 | MIT |
 | `unicode-ident` | `1.0.27` | (MIT OR Apache-2.0) AND Unicode-3.0 | MIT AND Unicode-3.0 |
+| `unicode-math-class` | `0.1.0` | MIT OR Apache-2.0 | MIT |
 | `unicode-normalization` | `0.1.26` | (MIT OR Apache-2.0) AND Unicode-3.0 | MIT AND Unicode-3.0 |
 | `unicode-properties` | `0.1.5` | (MIT OR Apache-2.0) AND Unicode-3.0 | MIT AND Unicode-3.0 |
 | `unicode-script` | `0.5.9` | MIT OR Apache-2.0 | MIT |
+| `unicode-segmentation` | `1.14.0` | MIT OR Apache-2.0 | MIT |
 | `unicode-vo` | `0.1.0` | MIT/Apache-2.0 | MIT |
+| `unsafe-libyaml` | `0.2.11` | MIT | MIT |
+| `unscanny` | `0.1.0` | MIT OR Apache-2.0 | MIT |
 | `untrusted` | `0.9.0` | ISC | ISC |
 | `ureq` | `3.6.0` | MIT OR Apache-2.0 | MIT |
 | `ureq-proto` | `0.7.2` | MIT OR Apache-2.0 | MIT |
 | `url` | `2.5.9` | MIT OR Apache-2.0 | MIT |
 | `urlpattern` | `0.6.0` | MIT | MIT |
 | `usvg` | `0.45.1` | Apache-2.0 OR MIT | MIT |
+| `usvg` | `0.47.0` | Apache-2.0 OR MIT | MIT |
+| `utf16_iter` | `1.1.0` | Apache-2.0 OR MIT | MIT |
 | `utf8-zero` | `0.8.1` | MIT OR Apache-2.0 | MIT |
 | `utf8_iter` | `1.1.0` | Apache-2.0 OR MIT | MIT |
 | `utf_types` | `1.0.0` | Apache-2.0 OR MIT | MIT |
 | `uuid` | `1.29.3` | Apache-2.0 OR MIT | MIT |
 | `v_frame` | `0.3.9` | BSD-2-Clause | BSD-2-Clause |
+| `vello_common` | `0.0.8` | Apache-2.0 OR MIT | MIT |
 | `vello_common` | `0.4.0` | Apache-2.0 OR MIT | MIT |
+| `vello_cpu` | `0.0.8` | Apache-2.0 OR MIT | MIT |
 | `vello_cpu` | `0.4.0` | Apache-2.0 OR MIT | MIT |
 | `vorbis_rs` | `0.5.6` | BSD-3-Clause | BSD-3-Clause |
 | `walkdir` | `2.5.1` | Unlicense/MIT | MIT |
+| `wasmi` | `1.1.0` | MIT/Apache-2.0 | MIT |
+| `wasmi_collections` | `1.1.0` | MIT/Apache-2.0 | MIT |
+| `wasmi_core` | `1.1.0` | MIT/Apache-2.0 | MIT |
+| `wasmi_ir` | `1.1.0` | MIT/Apache-2.0 | MIT |
+| `wasmparser` | `0.239.0` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT |
 | `web-time` | `1.1.0` | MIT OR Apache-2.0 | MIT |
 | `web_atoms` | `0.3.0` | MIT OR Apache-2.0 | MIT |
 | `webkit2gtk` | `3.1.0` | MIT | MIT |
@@ -596,15 +723,19 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `weezl` | `0.2.1` | MIT OR Apache-2.0 | MIT |
 | `whereat` | `0.1.5` | MIT OR Apache-2.0 | MIT |
 | `wide` | `1.8.0` | Zlib OR Apache-2.0 OR MIT | MIT |
+| `winnow` | `0.7.15` | MIT | MIT |
 | `winnow` | `1.0.5` | MIT | MIT |
 | `write-fonts` | `0.48.1` | MIT OR Apache-2.0 | MIT |
+| `write16` | `1.0.0` | Apache-2.0 OR MIT | MIT |
 | `writeable` | `0.6.4` | Unicode-3.0 | Unicode-3.0 |
 | `wry` | `0.58.2` | Apache-2.0 OR MIT | MIT |
 | `wyz` | `0.5.1` | MIT | MIT |
 | `x11` | `2.21.0` | MIT | MIT |
 | `x11-dl` | `2.21.0` | MIT | MIT |
 | `xmlwriter` | `0.1.0` | MIT | MIT |
+| `xmp-writer` | `0.3.4` | MIT OR Apache-2.0 | MIT |
 | `y4m` | `0.8.0` | MIT | MIT |
+| `yaml-rust` | `0.4.5` | MIT/Apache-2.0 | MIT |
 | `yoke` | `0.8.4` | Unicode-3.0 | Unicode-3.0 |
 | `yuv` | `0.8.23` | BSD-3-Clause OR Apache-2.0 | Apache-2.0 |
 | `zbus` | `5.19.0` | MIT | MIT |
@@ -617,6 +748,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `zeroize` | `1.9.2` | Apache-2.0 OR MIT | MIT |
 | `zerotrie` | `0.2.5` | Unicode-3.0 | Unicode-3.0 |
 | `zerovec` | `0.11.9` | Unicode-3.0 | Unicode-3.0 |
+| `zip` | `9.10.1` | MIT | MIT |
 | `zlib-rs` | `0.6.10` | Zlib | Zlib |
 | `zmij` | `1.0.23` | MIT | MIT |
 | `zune-core` | `0.4.12` | MIT OR Apache-2.0 OR Zlib | MIT |
@@ -629,13 +761,14 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `zvariant` | `5.15.1` | MIT | MIT |
 | `zvariant_utils` | `4.2.0` | MIT | MIT |
 
-## 4. Yalnızca Derleme / Test / Diğer Hedef Bağımlılıkları (214 Cargo + 181 npm + 2 araç — Dağıtılmaz)
+## 4. Yalnızca Derleme / Test / Diğer Hedef Bağımlılıkları (224 Cargo + 181 npm + 2 araç — Dağıtılmaz)
 
 <details>
 <summary>Tam derleme/test bağımlılık listesi (son kullanıcı ikilisine girmez)</summary>
 
 | Ekosistem | Paket | Sürüm | Lisans |
 |---|---|---|---|
+| cargo | `ar_archive_writer` | `0.5.5` | Apache-2.0 WITH LLVM-exception |
 | cargo | `arbitrary` | `1.5.0` | MIT OR Apache-2.0 |
 | cargo | `archmage-macros` | `0.9.33` | MIT OR Apache-2.0 |
 | cargo | `arg_enum_proc_macro` | `0.3.4` | MIT |
@@ -646,14 +779,15 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `base64` | `0.21.7` | MIT OR Apache-2.0 |
 | cargo | `block2` | `0.6.2` | MIT |
 | cargo | `built` | `0.8.1` | MIT |
-| cargo | `bumpalo` | `3.20.4` | MIT OR Apache-2.0 |
 | cargo | `bytemuck_derive` | `1.12.1` | Zlib OR Apache-2.0 OR MIT |
 | cargo | `cargo_toml` | `1.0.1` | Apache-2.0 OR MIT |
 | cargo | `cc` | `1.15.0` | MIT OR Apache-2.0 |
 | cargo | `cesu8` | `1.1.0` | Apache-2.0/MIT |
 | cargo | `cfg-expr` | `0.20.11` | MIT OR Apache-2.0 |
+| cargo | `cfg_aliases` | `0.2.2` | MIT |
 | cargo | `cmake` | `0.1.58` | MIT OR Apache-2.0 |
 | cargo | `combine` | `4.6.10` | MIT |
+| cargo | `comemo-macros` | `0.5.1` | MIT OR Apache-2.0 |
 | cargo | `core-foundation` | `0.10.1` | MIT OR Apache-2.0 |
 | cargo | `core-foundation-sys` | `0.8.7` | MIT OR Apache-2.0 |
 | cargo | `core-graphics` | `0.25.0` | MIT OR Apache-2.0 |
@@ -667,6 +801,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `dlopen2_derive` | `0.4.3` | MIT |
 | cargo | `embed-resource` | `3.0.12` | MIT |
 | cargo | `embed_plist` | `1.2.2` | MIT OR Apache-2.0 |
+| cargo | `enum-ordinalize-derive` | `4.4.2` | MIT |
 | cargo | `enumflags2_derive` | `0.7.12` | MIT OR Apache-2.0 |
 | cargo | `equator-macro` | `0.4.2` | MIT |
 | cargo | `fearless_simd_macros` | `0.1.0` | Apache-2.0 OR MIT |
@@ -677,6 +812,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `futures-macro` | `0.3.34` | MIT OR Apache-2.0 |
 | cargo | `futures-sink` | `0.3.34` | MIT OR Apache-2.0 |
 | cargo | `glib-macros` | `0.22.11` | MIT |
+| cargo | `glifo` | `0.1.1` | Apache-2.0 OR MIT |
 | cargo | `glifo` | `0.5.0` | Apache-2.0 OR MIT |
 | cargo | `gtk3-macros` | `0.19.0` | MIT |
 | cargo | `hermit-abi` | `0.5.3` | MIT OR Apache-2.0 |
@@ -704,6 +840,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `ndk` | `0.9.0` | MIT OR Apache-2.0 |
 | cargo | `ndk-context` | `0.1.1` | MIT OR Apache-2.0 |
 | cargo | `ndk-sys` | `0.6.0+11769913` | MIT OR Apache-2.0 |
+| cargo | `nix` | `0.32.0` | MIT |
 | cargo | `noop_proc_macro` | `0.3.0` | MIT |
 | cargo | `num-derive` | `0.4.2` | MIT OR Apache-2.0 |
 | cargo | `num_enum` | `0.7.6` | BSD-3-Clause OR MIT OR Apache-2.0 |
@@ -726,6 +863,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `objc2-uniform-type-identifiers` | `0.3.2` | Zlib OR Apache-2.0 OR MIT |
 | cargo | `objc2-user-notifications` | `0.3.2` | Zlib OR Apache-2.0 OR MIT |
 | cargo | `objc2-web-kit` | `0.3.2` | Zlib OR Apache-2.0 OR MIT |
+| cargo | `object` | `0.39.1` | Apache-2.0 OR MIT |
 | cargo | `palette_derive` | `0.7.7` | MIT OR Apache-2.0 |
 | cargo | `paste` | `1.0.15` | MIT OR Apache-2.0 |
 | cargo | `pastey` | `0.1.1` | MIT OR Apache-2.0 |
@@ -733,7 +871,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `phf_macros` | `0.13.1` | MIT |
 | cargo | `phf_macros` | `0.14.0` | MIT |
 | cargo | `pkg-config` | `0.3.34` | MIT OR Apache-2.0 |
-| cargo | `ppv-lite86` | `0.2.21` | MIT OR Apache-2.0 |
+| cargo | `proc-macro-hack` | `0.5.20+deprecated` | MIT OR Apache-2.0 |
 | cargo | `profiling-procmacros` | `1.0.18` | MIT OR Apache-2.0 |
 | cargo | `r-efi` | `5.3.0` | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | cargo | `r-efi` | `7.2.0` | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
@@ -759,6 +897,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `static_vcruntime` | `3.0.0` | MIT OR Apache-2.0 OR Zlib |
 | cargo | `string_cache_codegen` | `0.11.2` | MIT OR Apache-2.0 |
 | cargo | `strum_macros` | `0.26.4` | MIT |
+| cargo | `strum_macros` | `0.27.2` | MIT |
 | cargo | `swift-rs` | `1.0.9` | MIT OR Apache-2.0 |
 | cargo | `sync_wrapper` | `1.0.3` | Apache-2.0 |
 | cargo | `system-deps` | `7.0.8` | MIT OR Apache-2.0 |
@@ -782,8 +921,10 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `tracing-attributes` | `0.1.32` | MIT |
 | cargo | `tray-icon` | `0.27.0` | MIT OR Apache-2.0 |
 | cargo | `try-lock` | `0.2.5` | MIT |
+| cargo | `typst-macros` | `0.15.1` | Apache-2.0 |
 | cargo | `uds_windows` | `1.2.1` | MIT |
-| cargo | `unicode-segmentation` | `1.14.0` | MIT OR Apache-2.0 |
+| cargo | `unic-langid-macros-impl` | `0.9.6` | MIT OR Apache-2.0 |
+| cargo | `vello_common` | `0.0.9` | Apache-2.0 OR MIT |
 | cargo | `version-compare` | `0.2.2` | MIT |
 | cargo | `version_check` | `0.9.5` | MIT/Apache-2.0 |
 | cargo | `vswhom` | `0.1.0` | MIT |
@@ -848,6 +989,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | cargo | `zerocopy-derive` | `0.7.35` | BSD-2-Clause OR Apache-2.0 OR MIT |
 | cargo | `zerocopy-derive` | `0.8.66` | BSD-2-Clause OR Apache-2.0 OR MIT |
 | cargo | `zerofrom-derive` | `0.1.8` | Unicode-3.0 |
+| cargo | `zeroize_derive` | `1.5.0` | Apache-2.0 OR MIT |
 | cargo | `zerovec-derive` | `0.11.7` | Unicode-3.0 |
 | cargo | `zvariant_derive` | `5.15.1` | MIT |
 | npm | `@adobe/css-tools` | `4.5.0` | MIT |

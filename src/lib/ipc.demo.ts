@@ -30,7 +30,9 @@ import type {
   Suggestion,
   SystemScan,
 } from './ipc';
+import { demoEbookCover, demoEbookPreview } from './demoEbook';
 import { demoVideoOf, progressAt, totalMs, videoPlan, type Step } from './demoVideo';
+import { demoPdfInfo, demoPdfSave, demoPdfThumb } from './demoPdf';
 import openh264LicenseText from '../../src-tauri/licenses/openh264-BINARY_LICENSE.txt?raw';
 
 export type { DropEvent, FileInfo, Format, JobResult, Kind, Suggestion, SupportLink } from './ipc';
@@ -47,6 +49,8 @@ const TARGETS: Partial<Record<Format, Format[]>> = {
   pdf: ['jpeg', 'png', 'webp'],
   heic: ['jpeg', 'png', 'pdf', 'webp', 'avif', 'tiff', 'gif', 'bmp'],
   avif: ['jpeg', 'png', 'webp', 'pdf', 'gif', 'ico', 'tiff', 'bmp'],
+  gif: ['png', 'webp', 'jpeg', 'pdf', 'ico', 'bmp', 'tiff', 'avif'],
+  tiff: ['jpeg', 'png', 'pdf', 'webp', 'avif', 'gif', 'bmp', 'ico'],
   jxl: ['jpeg', 'png', 'webp', 'pdf', 'avif', 'gif', 'ico', 'tiff', 'bmp'],
   // Video ve ses satırları `pf-core/src/matrix.rs` ile aynı sırada.
   mp4: ['mp3', 'gif', 'webm', 'mov', 'm4a', 'mkv', 'wav', 'avi', 'flac', 'ogg'],
@@ -59,17 +63,24 @@ const TARGETS: Partial<Record<Format, Format[]>> = {
   flac: ['mp3', 'wav', 'm4a', 'ogg'],
   ogg: ['mp3', 'wav', 'm4a', 'flac'],
   m4a: ['mp3', 'wav', 'flac', 'ogg'],
+  docx: ['pdf', 'epub'],
+  odt: ['pdf', 'epub'],
+  ods: ['pdf'],
+  xlsx: ['pdf'],
+  pptx: ['pdf'],
 };
 
 const EXT: Record<string, Format> = {
+  ott: 'odt', fodt: 'odt', ods: 'ods', ots: 'ods', fods: 'ods',
   png: 'png', jpg: 'jpeg', jpeg: 'jpeg', webp: 'webp', svg: 'svg', pdf: 'pdf', heic: 'heic', gif: 'gif',
-  avif: 'avif', jxl: 'jxl', mp4: 'mp4', mov: 'mov', mkv: 'mkv', webm: 'webm', avi: 'avi', mp3: 'mp3',
-  wav: 'wav', flac: 'flac', ogg: 'ogg', opus: 'ogg', m4a: 'm4a', aac: 'm4a', docx: 'docx', odt: 'odt',
+  avif: 'avif', jxl: 'jxl', tif: 'tiff', tiff: 'tiff', mp4: 'mp4', mov: 'mov', mkv: 'mkv', webm: 'webm', avi: 'avi', mp3: 'mp3',
+  wav: 'wav', flac: 'flac', ogg: 'ogg', opus: 'ogg', m4a: 'm4a', aac: 'm4a', docx: 'docx', odt: 'odt', xlsx: 'xlsx', pptx: 'pptx', ppsx: 'pptx', epub: 'epub',
 };
 
 const KIND: Partial<Record<Format, Kind>> = {
+  ods: 'document',
   pdf: 'pdf', mp4: 'video', mov: 'video', mkv: 'video', webm: 'video', avi: 'video', mp3: 'audio',
-  wav: 'audio', flac: 'audio', ogg: 'audio', m4a: 'audio', docx: 'document', odt: 'document',
+  wav: 'audio', flac: 'audio', ogg: 'audio', m4a: 'audio', docx: 'document', odt: 'document', xlsx: 'document', pptx: 'document', epub: 'document',
 };
 
 /** Önizleme dosyalarının boyutları; listede olmayanlar addan türetilir. */
@@ -79,6 +90,8 @@ const SIZE: Record<string, number> = {
   'ekran-goruntusu-2.png': 2_110_000,
   'ekran-goruntusu-3.png': 4_780_000,
   'dev-poster.png': 48_600_000,
+  'kedi.gif': 9_800_000,
+  'faks.tif': 1_700_000,
   'kucuk-ikon.png': 38_400,
   'urun.jxl': 43_100,
   'logo.svg': 12_800,
@@ -97,7 +110,10 @@ const SIZE: Record<string, number> = {
   'taranmis-sozlesme.pdf': 24_600_000,
   'taranmis-fatura.pdf': 6_850_000,
   'imzali-belge.pdf': 3_400_000,
+  'gezi-notlari.odt': 38_000,
+  'butce.ods': 61_000,
   'notlar.docx': 54_000,
+  'sunum.pptx': 7_300_000,
   'yedek.xyz': 7_000,
 };
 
@@ -274,6 +290,7 @@ function defaults(): Settings {
     advanced: false,
     keepMetadata: false,
     hideCategoryTabs: false,
+  look: 'folder',
     thumbnails: false,
     profiles: [
       {
@@ -369,10 +386,15 @@ export const api: Api = {
     const finish = () => {
       if (path.includes('bozuk')) return { error: 'decode' };
       const stem = stemOf(path, outDir);
-      if (path.endsWith('.pdf') && path.includes('rapor')) {
-        return { files: [1, 2, 3].map((n) => `${stem}/rapor-0${n}.${extOf(target)}`), dir: stem };
+      if ((path.endsWith('.pdf') && path.includes('rapor')) || (path.endsWith('.tif') && target !== 'pdf')) {
+        const name = fileName(stem);
+        return { files: [1, 2, 3].map((n) => `${stem}/${name}-0${n}.${extOf(target)}`), dir: stem };
       }
-      return { files: [`${stem}.${extOf(target)}`], dir: null };
+      // Belgelerde kendi motorun atladıkları gösterilir.
+      const own = EXT[path.split('.').pop()!.toLowerCase()];
+      const notes =
+        own === 'docx' ? ['chart', 'comments'] : own === 'pptx' ? ['speakerNotes'] : own === 'gif' && target !== 'webp' ? ['animation'] : [];
+      return { files: [`${stem}.${extOf(target)}`], dir: null, notes };
     };
     const video = demoVideoOf(fileName(path));
     if (video) {
@@ -390,10 +412,12 @@ export const api: Api = {
     if (own === 'pdf') return demoPdfCompress(id, path, maxBytes, outDir, onProgress, before);
     return timeline<CompressResult>(id, onProgress, quick(0.7), () => {
       if (path.includes('bozuk')) return { error: 'decode' };
+      if (own === 'tiff') return { error: 'manyPages' };
       if (!to && before <= maxBytes) return { error: 'alreadySmall' };
       if (fileName(path).startsWith('dev-') && to !== 'jpeg' && maxBytes < before / 8) return { error: 'cannotReach' };
       const ratio = Math.min(1, maxBytes / before);
-      const method = ratio > 0.85 ? 'lossless' : ratio > 0.2 ? 'lossy' : 'resized';
+      const least = own === 'gif' ? 'framesResized' : 'resized';
+      const method = ratio > 0.85 ? 'lossless' : ratio > 0.2 ? 'lossy' : least;
       const after =
         before <= maxBytes
           ? Math.round(before * (0.7 + Math.random() * 0.2))
@@ -403,7 +427,44 @@ export const api: Api = {
     }, 180);
   },
 
+  ebookPreview: demoEbookPreview,
+
+  ebookCover: demoEbookCover,
+
+  createEbook(id, path, options, outDir, onProgress) {
+    console.info('[demo] e-kitap ayarları:', options);
+    return timeline<JobResult>(id, onProgress, quick(1), () => {
+      if (path.includes('bozuk')) return { error: 'decode' };
+      return { files: [`${stemOf(path, outDir)}.epub`], dir: null, notes: [] };
+    }, 180);
+  },
+
   cancel: async (id) => running.get(id)?.(),
+
+  async pdfInfo(path) {
+    await wait(150);
+    const info = demoPdfInfo(fileName(path));
+    if (typeof info === 'string') throw info;
+    return info;
+  },
+
+  async pdfThumbs(id, path, pages, side, onThumb) {
+    let stopped = false;
+    running.set(id, () => (stopped = true));
+    for (const page of pages) {
+      await wait(20);
+      if (stopped) break;
+      onThumb({ page, src: demoPdfThumb(fileName(path), page, side) });
+    }
+    running.delete(id);
+    if (stopped) throw 'cancelled';
+  },
+
+  pdfSave(id, sources, _stamps, pages, mode, outDir, onProgress) {
+    const changed = pages.some((p) => fileName(sources[p.source]).includes('degisen'));
+    const finish = () => changed ? { error: 'changed' } : demoPdfSave(sources.map(fileName), pages, mode, stemOf(sources[0], outDir));
+    return timeline<JobResult>(id, onProgress, quick(1), finish, 180);
+  },
 
   async getSettings() {
     await wait(60);
@@ -457,15 +518,23 @@ export const api: Api = {
     '/example/files/Belgeler/taranmis-sozlesme.pdf',
     '/example/files/Belgeler/taranmis-fatura.pdf',
     '/example/files/Belgeler/imzali-belge.pdf',
+    '/example/files/Belgeler/gezi-notlari.odt',
+    '/example/files/Belgeler/butce.ods',
     '/example/files/Belgeler/notlar.docx',
+    '/example/files/Belgeler/kapakli-hikaye.docx',
+    '/example/files/Belgeler/sunum.pptx',
     '/example/files/Belgeler/yedek.xyz',
   ],
 
+  pickPicture: async () => '/example/files/Resimler/kapak.jpg',
+
   pickFolder: async () => '/example/files/Masaüstü/Dönüştürülenler',
+
+  pickPdfs: async () => ['/example/files/Belgeler/ek-dosya.pdf'],
 
   reveal: async (path) => console.info('[demo] klasörde göster:', path),
 
-  appVersion: async () => '0.1.0',
+  appVersion: async () => '0.2.0',
 
   openh264Status: async () => h264Snapshot(),
 

@@ -265,14 +265,14 @@ Type=Application
 Name=Pathfinder
 GenericName=File Converter
 GenericName[tr]=Dosya Dönüştürücü
-Comment=Convert and compress images, PDFs, audio, and video locally
-Comment[tr]=Görsel, PDF, ses ve video dosyalarını yerelde dönüştür ve küçült
+Comment=Convert images, PDFs, Office documents, audio, and video locally
+Comment[tr]=Görsel, PDF, Office belgesi, ses ve video dosyalarını yerelde dönüştür
 Exec=${exec_cmd}
 Icon=pathfinder
 Terminal=false
 StartupWMClass=pathfinder
 Categories=Utility;
-Keywords=convert;converter;heic;avif;jxl;pdf;mp3;flac;mp4;video;dönüştür;
+Keywords=convert;converter;compress;merge;heic;avif;jxl;pdf;word;excel;powerpoint;docx;xlsx;pptx;odt;ods;epub;mp3;flac;mp4;video;dönüştür;küçült;birleştir;
 EOF
   desktop-file-validate "$dst"
 }
@@ -386,8 +386,11 @@ Depends: libc6 (>= ${MAX_GLIBC}), libwebkit2gtk-4.1-0, libgtk-3-0, libsoup-3.0-0
 Description: Local-first drag-and-drop file converter
  Pathfinder converts and compresses images (PNG, JPEG, WebP, AVIF, HEIC, JXL,
  SVG), PDFs, audio (MP3, WAV, FLAC, OGG, M4A), and video (MP4, MOV, MKV, WebM,
- AVI, GIF) locally; your files stay on your computer. Cisco's optional OpenH264
- component is not included; it is downloaded from Cisco only if you ask.
+ AVI, GIF). It turns Office and OpenDocument files (DOCX, XLSX, PPTX, ODT, ODS)
+ into PDFs, Word and ODT files into e-books (EPUB), and merges or splits PDFs.
+ Everything runs locally; your files stay on your computer. Cisco's optional
+ OpenH264 component is not included; it is downloaded from Cisco only if you
+ ask.
 EOF
 
 dpkg-deb --root-owner-group --build "$DEBROOT" "$OUT_DIR/$DEB_NAME" >/dev/null

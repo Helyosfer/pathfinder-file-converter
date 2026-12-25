@@ -14,12 +14,15 @@
 //! Kayıplı sonuç algısal ölçüyle (SSIMULACRA2) denetlenir: puan [`search::MIN_SCORE`] altına
 //! düşecekse kalite düşürmek yerine çözünürlük küçültülür. Ayrıntılar `compress/search.rs`'te.
 //!
+//! Hareketli GIF hareketli GIF olarak küçülür (`video/gif_shrink.rs`): daha az renk, kare ve piksel. Hareketi
+//! korunamayan öteki resimlerde ve çok sayfalı TIFF'te iş durur; geriye tek kare ya da tek sayfa kalmaz.
+//!
 //! PDF kaynakta (taranmış belgeler) yalnızca sayfa resimleri yeniden sıkıştırılır; metin katmanı,
 //! vektörler, yer imleri, bağlantılar ve form alanları dokunulmadan kalır (`compress/pdf.rs`).
 
 mod codec;
 mod metric;
-mod pdf;
+pub(crate) mod pdf;
 mod search;
 
 use std::path::{Path, PathBuf};
@@ -28,7 +31,8 @@ use std::time::{Duration, Instant};
 use image::DynamicImage;
 use pf_core::{detect, Format};
 
-use crate::{raster, write, Control, ConvertError};
+use crate::video::gif_shrink;
+use crate::{motion, raster, tiff_pages, write, Control, ConvertError};
 
 /// Küçültmenin hangi yolla sınıra sığdığı.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -40,6 +44,11 @@ pub enum Method {
     Lossy,
     /// Çözünürlük küçültüldü.
     Resized,
+    /// Hareketli GIF: karelerin bir bölümü atıldı.
+    Frames,
+    /// Hareketli GIF: hem kareler azaldı hem çözünürlük küçüldü.
+    #[serde(rename = "framesResized")]
+    FramesResized,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,7 +66,8 @@ const OUTPUTS: [Format; 4] = [Format::Png, Format::Jpeg, Format::Webp, Format::A
 
 /// `src` resmini en çok `max_bytes` bayta sığdırıp `out_dir`'e (yoksa kaynağın yanına) yazar.
 ///
-/// - `to` yoksa kaynağın biçimi korunur; kaynak zaten sınırın altındaysa `AlreadySmall`.
+/// - `to` yoksa kaynağın biçimi korunur (hareketsiz GIF JPG olur); kaynak zaten sınırın altındaysa
+///   `AlreadySmall`.
 /// - Aynı biçimde sonuç kaynaktan büyük olamaz.
 /// - `budget` arama süresidir; dolunca o ana kadar sınıra sığan en iyi sonuç yazılır.
 /// - Hiçbir yol sığmazsa `CannotReach`.
@@ -106,20 +116,24 @@ fn compress_inner(
 ) -> Result<CompressOutput, ConvertError> {
     let start = Instant::now();
     let from = detect(src)?.format;
-    let to = to.unwrap_or(from);
+    let asked = to.is_some();
+    // Biçim istenmemişse kaynağınki kalır; o yazılamıyorsa (HEIC, TIFF …) JPG.
+    let kept = matches!(from, Format::Pdf | Format::Gif) || OUTPUTS.contains(&from);
+    let mut to = to.unwrap_or(if kept { from } else { Format::Jpeg });
+    let same = to == from;
     if from == Format::Pdf {
         // PDF yalnızca PDF olarak küçültülür; sayfaları resme çevirmek `convert`'in işi.
         if to != Format::Pdf {
             return Err(ConvertError::Unsupported);
         }
-    } else if !OUTPUTS.contains(&to) || !readable(from) {
+    } else if !(OUTPUTS.contains(&to) && readable(from) || same && from == Format::Gif) {
         return Err(ConvertError::Unsupported);
     }
     let before = std::fs::metadata(src)
         .map_err(|e| ConvertError::from_read(&e))?
         .len();
-    let same = to == from;
-    if same && before <= max_bytes {
+    // İstenmeden JPG'ye çevirmek, sınırın altındaki dosyayı büyütebilirdi.
+    if (same || !asked) && before <= max_bytes {
         return Err(ConvertError::AlreadySmall);
     }
     let dir = match out_dir {
@@ -151,7 +165,39 @@ fn compress_inner(
         });
     }
 
-    let loaded = raster::load(src, from, keep_metadata)?;
+    if to == Format::Gif {
+        let data = std::fs::read(src).map_err(|e| ConvertError::from_read(&e))?;
+        let moving = motion::gif(&data).filter(|g| g.frames > 1);
+        drop(data);
+        if let Some(gif) = moving {
+            let (tmp, method) = gif_shrink::run(src, &gif, max_bytes, start + budget, dir, ctl)?;
+            let after = std::fs::metadata(tmp.path())
+                .map_err(|e| ConvertError::from_write(&e))?
+                .len();
+            debug_assert!(after <= max_bytes);
+            ctl.check()?;
+            let file = tmp.commit(dir, stem, to)?;
+            (ctl.progress)(1.0);
+            return Ok(CompressOutput {
+                file,
+                before,
+                after,
+                method,
+            });
+        }
+        // Hareketsiz GIF JPG olarak küçülür.
+        to = Format::Jpeg;
+    }
+
+    let loaded = if from == Format::Tiff {
+        let data = std::fs::read(src).map_err(|e| ConvertError::from_read(&e))?;
+        raster::Loaded::plain(tiff_pages::only_page(data, ctl)?)
+    } else {
+        raster::load(src, from, keep_metadata)?
+    };
+    if loaded.animated {
+        return Err(ConvertError::Animated);
+    }
     let image = loaded.image;
     // EXIF yalnızca içine yazılabilen biçimlerde taşınır; sığmak için arama sınırından düşülür
     // (bölüm başlıkları için 64 bayt pay).

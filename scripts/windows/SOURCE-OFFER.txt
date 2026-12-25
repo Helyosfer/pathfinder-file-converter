@@ -18,11 +18,11 @@ Both files contain the MinGW-w64 and GCC runtime code of the compiler:
 licenses/ffmpeg/mingw-w64-common-*-copyright, licenses/ffmpeg/gcc-mingw-w64-base-*-copyright.
 
 Where to get the source of both files (same version, same release page):
-  https://github.com/Helyosfer/pathfinder-file-converter/releases/tag/v0.1.0
-  pathfinder-0.1.0-corresponding-source.tar.gz contains the FFmpeg, LAME and codec source archives,
+  https://github.com/Helyosfer/pathfinder-file-converter/releases/tag/v{VERSION}
+  pathfinder-{VERSION}-corresponding-source.tar.gz contains the FFmpeg, LAME and codec source archives,
   the FFmpeg fixes and the build scripts, including scripts/build-ffmpeg-windows.sh and
-  scripts/windows/Dockerfile. The same scripts are in the v0.1.0 tag of the repository:
-  https://github.com/Helyosfer/pathfinder-file-converter/tree/v0.1.0
+  scripts/windows/Dockerfile. The same scripts are in the v{VERSION} tag of the repository:
+  https://github.com/Helyosfer/pathfinder-file-converter/tree/v{VERSION}
 
 Both files can be replaced with your own compatible builds next to Pathfinder.exe.
 The build scripts contain the download address and SHA-256 of every source archive.

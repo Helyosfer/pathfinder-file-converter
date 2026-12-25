@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Windows paketini denetler: dosya listesi, yan ikililerin SHA-256'sı, x64 PE ve DLL içe aktarımları,
-yasak OpenH264 ikilisi, indirme adresleri, derleyen kişinin klasör yolları, lisans bildirimleri.
+yasak OpenH264 ikilisi, indirme adresleri, derleyen kişinin klasör yolları, lisans bildirimleri,
+kaynak teklifinin bu sürümü göstermesi.
 
   python scripts/windows/verify-package.py [--sidecars target/windows-yan] [--self-test] ZIP_YA_DA_KLASÖR
 
@@ -36,6 +37,7 @@ NOTICES = {  # licenses/ffmpeg altındaki ad kalıbı -> metinde geçmesi gereke
     "mingw-w64-common-*-copyright": "winpthreads",
     "gcc-mingw-w64-base-*-copyright": "GCC RUNTIME LIBRARY EXCEPTION",
 }
+VERSION = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["version"]
 HOME = re.compile(rb"[A-Za-z]:[\\/]+Users[\\/]+(?!Public\b)[^\\/\x00\"<>|]{1,40}[\\/]|/home/[a-z][a-z0-9_-]*/|/srv/[a-z]", re.I)
 # Ayrı kurulum isteyen ya da pakette olmaması gereken kitaplıklar.
 BAD_DLL = re.compile(r"^(vcruntime|msvcp|concrt|libgcc|libwinpthread|libstdc|av(codec|format|util)|.*openh264|libx26)", re.I)
@@ -106,6 +108,10 @@ def check(root: pathlib.Path, sidecars: pathlib.Path) -> str:
         for name, rx in linux.FORBIDDEN_PRIVACY_PATTERNS:
             need(name == "USER_HOME_PATH" or not rx.search(data), f"{p.name}: {name}")
 
+    offer = (root / "SOURCE-OFFER.txt").read_text(encoding="utf-8")
+    versions = set(re.findall(r"(?:/v|pathfinder-|the v)([^\s/]+?)(?=\s|$|-corresponding)", offer))
+    need(versions == {VERSION}, f"kaynak teklifi başka sürümü gösteriyor: {sorted(versions)}")
+
     lic = root / "licenses"
     for pattern, text in NOTICES.items():
         found = list((lic / "ffmpeg").glob(pattern))
@@ -145,6 +151,7 @@ def self_test(root: pathlib.Path, sidecars: pathlib.Path) -> int:
         "fazla dosya": (append("vcruntime140.dll", b"MZ"), "beklenmeyen ya da eksik dosya"),
         "MinGW bildirimi yok": (remove("licenses/ffmpeg/mingw-w64-common-*"), "lisans eksik"),
         "Rust bildirimi yok": (remove("licenses/app/notices/*"), "eksik ya da bozuk bildirim"),
+        "kaynak teklifi eski": (lambda d: shutil.copy(ROOT / "scripts/windows/SOURCE-OFFER.txt", d), "kaynak teklifi"),
     }
     for name, (act, want) in cases.items():
         with tempfile.TemporaryDirectory(prefix="pf-paket-") as td:

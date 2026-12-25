@@ -135,6 +135,12 @@ const TABLE: &[Row] = &[
             (Bmp, 5),
         ],
     ),
+    // Belgeleri kendi motorumuz çevirir (`pf_convert::office`, `ebook`).
+    (Docx, &[(Pdf, 100), (Epub, 60)]),
+    (Odt, &[(Pdf, 100), (Epub, 60)]),
+    (Ods, &[(Pdf, 100)]),
+    (Xlsx, &[(Pdf, 100)]),
+    (Pptx, &[(Pdf, 100)]),
     (
         Svg,
         &[(Png, 100), (Pdf, 70), (Jpeg, 60), (Webp, 40), (Ico, 35)],
@@ -272,8 +278,8 @@ mod tests {
     fn targets_never_include_unwritable_formats() {
         // Yazabildiğimiz biçimler; okunabilen ama yazılamayan (SVG) hedef olamaz.
         let writable = [
-            Png, Jpeg, Webp, Gif, Bmp, Tiff, Ico, Avif, Pdf, Mp3, Wav, Flac, Ogg, M4a, Mp4, Mov,
-            Mkv, Webm, Avi,
+            Png, Jpeg, Webp, Gif, Bmp, Tiff, Ico, Avif, Pdf, Mp3, Wav, Flac, Ogg, M4a, Epub, Mp4,
+            Mov, Mkv, Webm, Avi,
         ];
         for (_, row) in TABLE {
             for (to, _) in row.iter() {
@@ -299,7 +305,15 @@ mod tests {
         }
         assert!(is_supported(Webm, Gif));
         assert_eq!(targets(Jxl)[0].0, Jpeg);
-        assert!(targets(Docx).is_empty());
+        assert_eq!(targets(Odt), targets(Docx));
+        assert_eq!(targets(Ods), &[(Pdf, 100)]);
+        assert_eq!(targets(Docx)[0].0, Pdf);
+        assert_eq!(targets(Xlsx)[0].0, Pdf);
+        assert_eq!(targets(Pptx), &[(Pdf, 100)]);
+        // Eski ve öteki belge türleri henüz çevrilemiyor.
+        for f in [Doc, Rtf, Epub] {
+            assert!(targets(f).is_empty(), "{f:?}");
+        }
     }
 
     #[test]

@@ -45,9 +45,9 @@ describe('i18n catalogs', () => {
   it('every backend error code has a message', () => {
     const codes = [
       'unknown', 'notYet', 'empty', 'notFound', 'directory', 'permission', 'io', 'path',
-      'unsupported', 'read', 'decode', 'encrypted', 'tooLarge', 'highBitDepth', 'hdr', 'noAudio', 'unsupportedCodec', 'encode', 'readOnly', 'noSpace',
+      'unsupported', 'read', 'decode', 'encrypted', 'tooLarge', 'highBitDepth', 'hdr', 'noAudio', 'unsupportedCodec', 'encode', 'readOnly', 'noSpace', 'memory',
       'write', 'timeout', 'crashed', 'busy', 'internal', 'alreadySmall', 'cannotReach', 'missingComponent', 'noVideo',
-      'needsH264', 'h264Broken', 'gpuBusy', 'gpuLock', 'needsMediaPack',
+      'needsH264', 'h264Broken', 'gpuBusy', 'gpuLock', 'needsMediaPack', 'cover', 'changed', 'manyPages', 'animated',
     ];
     for (const c of codes) {
       expect(en.errors, c).toHaveProperty(c);

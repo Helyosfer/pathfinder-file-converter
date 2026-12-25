@@ -14,6 +14,7 @@ export function defaultSettings(): Settings {
     advanced: false,
     keepMetadata: false,
     hideCategoryTabs: false,
+  look: 'folder',
     thumbnails: false,
     profiles: [],
     activeProfile: null,
@@ -60,7 +61,7 @@ export const PROFILE_TARGETS: Record<Kind, Format[]> = {
   video: ['mp4', 'webm', 'mkv', 'mov', 'gif', 'mp3'],
   audio: ['mp3', 'wav', 'flac', 'ogg', 'm4a'],
   pdf: ['jpeg', 'png', 'webp'],
-  document: ['pdf', 'docx', 'odt', 'rtf'],
+  document: ['pdf', 'epub'],
 };
 
 const LABELS: Partial<Record<Format, string>> = { jpeg: 'JPG' };

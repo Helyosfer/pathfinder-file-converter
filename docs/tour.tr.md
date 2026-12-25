@@ -1,65 +1,89 @@
-# Pathfinder File Converter
+# Pathfinder resimli tur
 
-[Ana sayfa](../README.tr.md) · [Teknik kılavuz](guide.tr.md) · [English](tour.md)
+[Ana sayfa](../README.md) · [Teknik rehber](guide.tr.md) · [English](tour.md)
 
-Bu ekranlar Linux uygulamasında yapay test dosyalarıyla kaydedildi.
+Görüntüler uygulamanın kendi arayüzünden, koyu temada ve uydurma örnek dosyalarla alındı. Pathfinder bilgisayarınızın açık ya da koyu temasına uyar.
 
 ## 1. Dosyaları ekleyin
 
-Birden fazla dosyayı pencereye bırakın veya **Dosya seç** düğmesini kullanın. Üstteki sekmeler aynı listeyi dosya türüne göre süzer. **Tümü** ile listeye dönebilirsiniz.
+Dosyaları pencerenin herhangi bir yerine bırakın veya **Dosya seç** düğmesini kullanın. Birden fazla dosyayı birlikte ekleyebilirsiniz.
 
-![Dosyaları ekleyin](screenshots/start-tr.png)
+![Boş pencere: dosya bırakma alanı ve Dosya seç düğmesi](screenshots/start-tr.png)
 
-## 2. Önizlemeyi açın
+## 2. Biçime tıklayın
 
-**Ayarlar → Küçük resimleri göster** seçeneği başlangıçta kapalıdır. Açtığınızda görünür fotoğraflar ve videolar için sırayla önizleme oluşturulur. Videoda ilk kare kullanılır. Büyük listelerde ek işlemci yükünden kaçınmak için kapalı bırakabilirsiniz. Aynı panelde dili, sekmeleri ve kayıt yerini değiştirebilirsiniz.
+Her dosyanın satırında, o dosyanın en çok çevrildiği biçimler düğme olarak durur. Düğmeye tıklamak dönüşümü hemen başlatır. Aynı türden birden çok dosya varsa bölümün üstündeki düğmeler hepsini birden çevirir. Üstteki sekmeler listeyi türe göre süzer.
 
-![Önizlemeyi açın](screenshots/settings-tr.png)
+![Resim, video, ses, PDF ve belge satırları; her satırda o dosyaya uygun biçim düğmeleri](screenshots/formats-tr.png)
 
-## 3. Hedef biçimi seçin
+## 3. Diğer biçimlere bakın
 
-PNG satırında **JPG** düğmesine tıklamak dönüşümü hemen başlatır. MP4 satırında **MP3** seçerseniz yalnızca sesi alırsınız. Ses dosyaları ve önizlemesi oluşturulamayan dosyalar biçim etiketini korur.
+**…** düğmesi o dosyada kullanabileceğiniz öteki biçimleri açar. Seçim yapmadan çıkmak için Esc tuşuna basın.
 
-![Hedef biçimi seçin](screenshots/formats-tr.png)
+![Bir videonun diğer biçimleri: WebM, M4A, MKV, WAV, AVI, FLAC, OGG](screenshots/more-tr.png)
 
-## 4. Diğer biçimlere bakın
+## 4. Dönüşümü izleyin
 
-Satırdaki **…** menüsü o dosyada kullanabileceğiniz diğer hedefleri açar. Menüden seçim yapmadan çıkmak için Esc tuşuna basın.
+Her iş kendi satırında ilerler. İş sürerken başka bir sekmeye geçebilir, yeni dosya ekleyebilir ya da **İptal** ile durdurabilirsiniz. Aynı anda çalışabilecek iş sayısı dolduğunda sonraki dosyalar sıra bekler.
 
-![Diğer biçimlere bakın](screenshots/more-tr.png)
+![Resim, video ve ses aynı anda dönüşüyor](screenshots/progress-tr.png)
 
-## 5. Boyut sınırı belirleyin
+## 5. Sonuçları bulun
 
-**Küçült** menüsünden bir üst sınır seçin veya MB cinsinden kendi sınırınızı yazın. Tarama içeren PDF’lerde sayfa resimleri küçültülebilir. Her dosya istenen sınıra sığmayabilir.
+**Klasörde göster** yeni dosyayı klasöründe gösterir. Yanındaki **Baştan başla** simgesi satırı ilk hâline döndürür; aynı dosyayı başka bir biçime de çevirebilirsiniz. **Bitenleri temizle** yalnız biten dosyaları listeden kaldırır; kaydedilen dosyalar diskte kalır.
 
-![Boyut sınırı belirleyin](screenshots/size-tr.png)
+![Dört dosya dönüştürülmüş, her birinin yanında yeni adı yazıyor](screenshots/done-tr.png)
 
-## 6. Dönüşümü izleyin
+## 6. Belgeleri PDF'e çevirin
 
-Örnekte JPG kaydedildi ve video WebM’e dönüşüyor. İş sürerken başka bir sekmeye geçebilir ya da **İptal** düğmesini kullanabilirsiniz. Eşzamanlı iş sınırı dolduğunda sonraki dosya sırada bekler.
+Word, Excel, PowerPoint ve OpenDocument dosyaları tek tıkla PDF olur. Belgedeki bir şey PDF'e aktarılamadıysa ya da değiştirildiyse uyarı üçgeni olan bir not çıkar; ayrıntısı için nota tıklayın. Örnekte Word belgesinin yorumları PDF'e girmemiş.
 
-![Dönüşümü izleyin](screenshots/progress-tr.png)
+![Belgelerin yanında sonuç; bir belgede yorumların PDF'te olmadığını söyleyen not açık](screenshots/documents-tr.png)
 
-## 7. Sonuçları bulun
+## 7. E-kitap yapın
 
-**Klasörde göster** ile yeni dosyaya ulaşın. **Bitenleri temizle** seçili görünümdeki tamamlanmış satırları kaldırır. Kaydedilen dosyalar diskte kalır.
+Word ve ODT dosyalarında **EPUB** düğmesinin yanındaki çark simgesi e-kitap ayarlarını açar. Kitabın adını, yazarını, dilini ve kapağını seçin. **Bölümler** listesinde, kitabı bölen her seçeneğin yanında kaç bölüm bulduğu yazar; sağda bölümlerin adlarını görürsünüz.
 
-![Sonuçları bulun](screenshots/done-tr.png)
+![E-kitap ayarları: solda kapak, sağda bulunan on iki bölümün ilk beşi](screenshots/ebook-tr.png)
 
-## 8. Performans ve gizlilik
+## 8. PDF sayfalarını düzenleyin
 
-Performans düzeyi aynı anda kaç iş çalışabileceğini belirler. Uygun Linux donanımında H.264 kodlama için GPU kullanılabilir. Gelişmiş modda eşzamanlı iş sayısını ve küçültme süresini ayarlayabilirsiniz. Fotoğraf ve video konum bilgilerini koruma seçeneği varsayılan olarak kapalıdır.
+PDF satırındaki **Sayfalar** düğmesi bütün sayfaları gösterir. Tıklayarak seçin, sürükleyerek taşıyın, üstteki düğmelerle döndürün ya da silin. **PDF ekle** başka bir belgenin sayfalarını getirir. **Tek PDF kaydet** sonucu yeni bir dosyaya yazar, **Seçilenleri ayır** yalnız seçtiklerinizi, **Her sayfayı ayrı kaydet** ise sayfaları tek tek kaydeder.
 
-![Performans ve gizlilik](screenshots/advanced-tr.png)
+![On dört sayfalık bir PDF'in sayfaları; ikinci ve dördüncü sayfa seçili](screenshots/pages-tr.png)
 
-## 9. Tekrarlanan işleri kaydedin
+## 9. Boyut sınırı koyun
 
-**Profil ekle** ile bir profil oluşturun. Örneğin resimler için JPG, ses için MP3 seçin. Profili üst çubuktan seçip uygulayın. Seçili sekme hangi dosyaların işleneceğini belirler.
+**Küçült** menüsünden bir üst sınır seçin veya MB cinsinden kendi sınırınızı yazın. Resimlerde, hareketli GIF'lerde ve taranmış PDF'lerde çalışır. Her dosya istenen sınıra sığmayabilir; sığmazsa Pathfinder bunu söyler.
 
-![Tekrarlanan işleri kaydedin](screenshots/profiles-tr.png)
+![Küçült menüsü: 1, 2 ve 5 MB düğmeleri ve başka boyut alanı](screenshots/size-tr.png)
 
-## 10. Sürüm ve destek
+## 10. Görünüşü seçin
 
-Hakkında ve destek bölümünde uygulama sürümü ve lisanslar bulunur. Bağlantılar yalnızca tıkladığınızda tarayıcıda açılır. Hata bildirirken kişisel dosya veya dosya yolu paylaşmayın.
+**Ayarlar → Arayüz** bölümünde üç görünüş var: **Klasör**, **Kadran** ve **Sade**. Değişiklik hemen uygulanır.
 
-![Sürüm ve destek](screenshots/about-tr.png)
+![Aynı pencere üç görünüşte](screenshots/looks-tr.png)
+
+## 11. Dil, sekmeler ve kayıt yeri
+
+Aynı panelde dili değiştirebilir, kategori sekmelerini kapatabilir ve dosyaların kaynağın yanına mı yoksa hep aynı klasöre mi kaydedileceğini seçebilirsiniz. **Küçük resimleri göster** başlangıçta kapalıdır; açarsanız fotoğraf ve videolar için önizleme oluşturulur.
+
+![Ayarlar: dil, arayüz, sekmeler, küçük resimler, kayıt yeri](screenshots/settings-tr.png)
+
+## 12. Performans ve gizlilik
+
+Performans düzeyi aynı anda kaç işin çalışacağını belirler. Uygun bir ekran kartı varsa video kodlamada kullanılabilir. **Gelişmiş mod** aynı anda çalışacak iş sayısını ve küçültmenin arama süresini elle ayarlamanızı sağlar. **Konum ve cihaz bilgilerini çıktıya aktar** seçeneği başlangıçta kapalıdır.
+
+![Ayarlar: performans, ekran kartı ve gelişmiş mod](screenshots/advanced-tr.png)
+
+## 13. Tekrarlanan işleri kaydedin
+
+**Profil ekle** ile her dosya türü için bir hedef biçim, isteğe bağlı bir boyut sınırı ve kayıt yeri belirleyin. Profili pencerenin üstünden seçip tek tıkla uygulayın.
+
+![İki profil: Telefon için ve Arşiv](screenshots/profiles-tr.png)
+
+## 14. Sürüm ve destek
+
+**Hakkında ve destek** bölümünde uygulamanın sürümü ve lisanslar bulunur. Bağlantılar yalnızca tıkladığınızda tarayıcıda açılır. Hata bildirirken kişisel dosya ya da dosya yolu paylaşmayın.
+
+![Ayarlar: isteğe bağlı bileşenler, profiller, hakkında ve destek](screenshots/about-tr.png)

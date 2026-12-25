@@ -25,7 +25,7 @@ export function useSettled(raw: number | null, now: number): number | null {
 
 export type BarMode = 'waiting' | 'indeterminate' | 'determinate';
 
-/** İnce ilerleme çubuğu: belirli (doluluk), belirsiz (kayan parça) ya da boş (sırada). */
+/** İlerleme göstergesi, türün renginde: belirli (doluluk), belirsiz (kayan parça) ya da boş (sırada). */
 export function Bar({
   mode,
   pct,
@@ -51,15 +51,15 @@ export function Bar({
       aria-valuenow={mode === 'determinate' ? pct : undefined}
       aria-valuetext={valueText}
       data-mode={mode}
-      className={`relative h-1.5 shrink-0 overflow-hidden rounded-full bg-raised ${className}`}
+      className={`pf-bar relative h-2.5 shrink-0 overflow-hidden ${className}`}
     >
       {mode === 'determinate' && (
         <div
-          className="h-full rounded-full bg-accent bg-linear-to-r from-grad-1 via-grad-2 to-grad-3 transition-[width] duration-500 ease-out"
+          className="pf-fill h-full transition-[width] duration-500 ease-out"
           style={{ width: `${Math.max(pct, 2)}%` }}
         />
       )}
-      {mode === 'indeterminate' && <div className="pf-indeterminate absolute inset-y-0 w-2/5 rounded-full" />}
+      {mode === 'indeterminate' && <div className="pf-indeterminate absolute inset-y-0 w-2/5" />}
       {mode === 'determinate' && busy && <div className="pf-shimmer absolute inset-0" />}
     </div>
   );

@@ -42,9 +42,12 @@ pub(crate) fn convert(
     keep_metadata: bool,
 ) -> Result<Output, ConvertError> {
     let mut input = decode::Input::open(src)?;
+    let pictures = input.info.tags.pictures;
     if !keep_metadata {
         input.info.tags = input.info.tags.technical_only();
     }
+    // Kapak yalnız etiketlerle birlikte istenirse yazılır; WAV'a hiç yazılmaz.
+    let cover = to != Format::Wav && input.info.tags.cover.is_some();
     ctl.check()?;
     let mut out = StreamFile::create(dir)?;
     {
@@ -77,9 +80,18 @@ pub(crate) fn convert(
     ctl.check()?;
     let path = out.commit(dir, stem, to)?;
     (ctl.progress)(1.0);
+    let notes = [
+        ("otherAudio", input.info.tracks > 1),
+        ("laterParts", input.more),
+        ("coverArt", pictures && !cover),
+    ];
     Ok(Output {
         files: vec![path],
         dir: None,
+        notes: notes
+            .into_iter()
+            .filter_map(|(code, lost)| lost.then_some(code))
+            .collect(),
     })
 }
 

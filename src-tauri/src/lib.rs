@@ -1,8 +1,10 @@
 pub mod components;
+mod ebook;
 mod gpu;
 mod gpu_queue;
 mod inspect;
 mod jobs;
+mod pdf;
 pub mod platform;
 pub mod scan;
 mod support;
@@ -12,13 +14,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pf_core::Format;
 use pf_store::{Settings, Usage};
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{Manager, State};
 
 use gpu::{GpuCache, GpuStatus};
 use gpu_queue::GpuQueue;
@@ -118,6 +120,8 @@ async fn inspect(state: State<'_, AppState>, paths: Vec<String>) -> Result<Vec<F
 struct JobResult {
     files: Vec<String>,
     dir: Option<String>,
+    /// `row.notes.<kod>`: çıktıda olmayan ya da değişen şeyler.
+    notes: Vec<String>,
 }
 
 /// `convert`'in kanalından giden olay: ilerleme (0–1 arası sayı) ya da iş ekran kartı sırasını
@@ -238,6 +242,7 @@ async fn convert(
                 .map(|p| p.to_string_lossy().into_owned())
                 .collect(),
             dir: out.dir.map(|d| d.to_string_lossy().into_owned()),
+            notes: out.notes,
         })
     };
     state.gpu_queue.run(permit, request, on_wait, work).await
@@ -254,7 +259,8 @@ struct CompressResult {
 
 /// Bir resmi ya da PDF'i en çok `max_bytes` bayta küçültür (`to` yoksa biçimi korunur; PDF'te
 /// yalnızca sayfa resimleri yeniden sıkıştırılır). Arama süresi ayarlardaki `perf.compressSeconds`.
-/// Hata kodları `convert`'tekiler ile `alreadySmall`, `cannotReach` ve (imzalı PDF) `signed`.
+/// Hareketli GIF hareketli kalır. Hata kodları `convert`'tekiler ile `alreadySmall`, `cannotReach`,
+/// `signed` (imzalı PDF), `manyPages` (çok sayfalı TIFF) ve `animated` (hareketi korunamayan resim).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn compress(
@@ -493,9 +499,15 @@ pub fn run() {
             save_settings,
             scan_system,
             gpu_status,
+            pdf::pdf_info,
+            pdf::pdf_thumbs,
+            pdf::pdf_save,
             pick_folder,
             app_version,
             open_support_link,
+            ebook::ebook_preview,
+            ebook::ebook_cover,
+            ebook::create_ebook,
             components::commands::openh264_status,
             components::commands::openh264_download,
             components::commands::openh264_cancel,
@@ -503,8 +515,29 @@ pub fn run() {
             components::commands::openh264_remove,
             components::commands::openh264_license
         ])
-        .run(tauri::generate_context!())
-        .expect("uygulama başlatılamadı");
+        .build(tauri::generate_context!())
+        .expect("uygulama başlatılamadı")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                stop_jobs(&app.state::<AppState>().jobs, Duration::from_secs(5));
+            }
+        });
+}
+
+/// Uygulama kapanırken süren işleri durdurur ve yarım dosyalarını silmelerini bekler. `patience`
+/// dolarsa kalanlar bir sonraki açılışta silinir.
+fn stop_jobs(jobs: &Mutex<HashMap<String, Arc<AtomicBool>>>, patience: Duration) {
+    let end = Instant::now() + patience;
+    loop {
+        {
+            let jobs = lock(jobs);
+            jobs.values().for_each(|f| f.store(true, Ordering::Relaxed));
+            if jobs.is_empty() || Instant::now() >= end {
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[tauri::command]
@@ -587,6 +620,29 @@ mod tests {
         let saved = store_settings(&store, Some(d.path()), &limit, 4, Settings::default()).unwrap();
         assert!(saved.openh264_enabled);
         assert!(Settings::load(d.path(), 4).openh264_enabled);
+    }
+
+    #[test]
+    fn closing_the_app_stops_the_jobs_and_waits_for_them() {
+        let jobs: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> = Arc::default();
+        stop_jobs(&jobs, Duration::from_secs(60));
+        let flag = Arc::new(AtomicBool::new(false));
+        lock(&jobs).insert("a".into(), flag.clone());
+        let (all, stop) = (jobs.clone(), flag.clone());
+        let job = std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            lock(&all).remove("a");
+        });
+        stop_jobs(&jobs, Duration::from_secs(60));
+        assert!(lock(&jobs).is_empty());
+        job.join().unwrap();
+        // Durmayan iş kapanışı sonsuza dek bekletmez.
+        lock(&jobs).insert("b".into(), Arc::default());
+        let t = Instant::now();
+        stop_jobs(&jobs, Duration::from_millis(100));
+        assert!(t.elapsed() < Duration::from_secs(5) && !lock(&jobs).is_empty());
     }
 
     #[test]

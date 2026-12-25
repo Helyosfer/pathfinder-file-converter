@@ -96,6 +96,7 @@ const configured = (over: Partial<Settings> = {}): Settings => ({
   advanced: false,
   keepMetadata: false,
   hideCategoryTabs: false,
+  look: 'folder',
   thumbnails: false,
   hwVideo: 'auto',
   profiles: [],
@@ -152,6 +153,20 @@ async function addFiles(user: ReturnType<typeof userEvent.setup>, paths: string[
 }
 
 describe('App', () => {
+  it('changes the look at once and saves it', async () => {
+    const user = await open();
+    expect(document.documentElement.dataset.look).toBe('folder');
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const looks = screen.getByRole('radiogroup', { name: 'Appearance' });
+    expect(within(looks).getByRole('radio', { name: 'Folders' })).toBeChecked();
+    for (const [name, look] of [['Dial', 'dial'], ['Plain', 'plain'], ['Folders', 'folder']]) {
+      await user.click(within(looks).getByRole('radio', { name }));
+      expect(document.documentElement.dataset.look).toBe(look);
+      expect(mocks.saveSettings.mock.lastCall![0].look).toBe(look);
+      expect(within(looks).getByRole('radio', { name })).toBeChecked();
+    }
+  });
+
   it('shows six categories before import, isolates GIFs and restores all files when hidden', async () => {
     const user = await open();
     expect(screen.getAllByRole('tab')).toHaveLength(7);
@@ -340,6 +355,22 @@ describe('App', () => {
     expect(screen.getByText("MP4 files can't be converted yet.")).toBeInTheDocument();
   });
 
+  it('keeps the hidden button names of a narrow window inside the scrolled list', async () => {
+    const user = await open();
+    await addFiles(user, ['/a/x.png']);
+    // Yerleşim burada hesaplanmaz; sr-only yazıyı içinde tutan, kaydırılan alanın konumlanmış olmasıdır.
+    const list = document.getElementById('tab-panel')!;
+    expect(list.querySelector('.max-sm\\:sr-only')).toBeInTheDocument();
+    expect(list).toHaveClass('relative', 'overflow-y-auto');
+  });
+
+  it('shortens the label of the bulk buttons in a narrow window', async () => {
+    const user = await open();
+    await addFiles(user, ['/a/x.png', '/a/y.png']);
+    expect(await screen.findByText('All 2 to')).toHaveClass('max-sm:hidden');
+    expect(screen.getByText('All to')).toHaveClass('sm:hidden');
+  });
+
   it('sorts files into tabs by kind; unrecognised files only show in All', async () => {
     const user = await open();
     await addFiles(user, ['/p/a.png', '/p/b.png', '/p/v.mp4', '/p/s.flac', '/p/x.xyz']);
@@ -474,6 +505,15 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: /Profile\s*Web/ })).toBeInTheDocument();
   });
 
+  it('shows a document target of an old profile that never worked as no conversion', async () => {
+    const profile = { id: 'p', name: 'P', targets: { document: 'docx' as const }, maxBytes: null, outputDir: null };
+    const user = await open(configured({ profiles: [profile] }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const target = within(screen.getByRole('group', { name: 'P' })).getByLabelText<HTMLSelectElement>('Documents');
+    expect([...target.options].map((o) => o.text)).toEqual(["Don't convert", 'PDF', 'EPUB']);
+    expect(target.selectedOptions[0].text).toBe("Don't convert");
+  });
+
   it('changes the language and adds a profile in settings', async () => {
     const user = await open();
     await user.click(screen.getByRole('button', { name: 'Settings' }));
@@ -551,11 +591,20 @@ describe('App', () => {
     const sw = within(panel).getByRole('switch', keep);
     expect(sw).toHaveAttribute('aria-checked', 'false');
     expect(
-      within(panel).getByText(/leaves location, device, dates and other tags out of converted photos, videos, audio \(including cover art\) and compressed PDFs/),
+      within(panel).getByText(/leaves location, device, dates, author and other tags out of converted photos, videos and audio \(including cover art\) and PDFs that are compressed/),
     ).toBeInTheDocument();
     await user.click(sw);
     expect(mocks.saveSettings.mock.lastCall![0]).toMatchObject({ advanced: true, keepMetadata: true });
     expect(within(panel).getByRole('switch', keep)).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('says in Turkish that turning the option on copies location to the output', async () => {
+    const user = await open(configured({ language: 'tr', advanced: true }));
+    await user.click(screen.getByRole('button', { name: 'Ayarlar' }));
+    const sw = within(screen.getByRole('dialog')).getByRole('switch', { name: 'Konum ve cihaz bilgilerini çıktıya aktar' });
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    await user.click(sw);
+    expect(mocks.saveSettings.mock.lastCall![0].keepMetadata).toBe(true);
   });
 
   it('shows About & Support links with version and opens only allowlisted links', async () => {
@@ -841,4 +890,32 @@ it('loads only visible visual thumbnails on request and restores format badges',
     expect(screen.getByText('PNG')).toBeInTheDocument();
     expect(document.querySelector('li img')).toBeNull();
   } finally { vi.unstubAllGlobals(); }
+});
+
+describe('Word, Excel and PowerPoint', () => {
+  const docx = (path: string): FileInfo => ({
+    ...png(path),
+    format: 'docx',
+    label: 'DOCX',
+    kind: 'document',
+    targets: [{ format: 'pdf', label: 'PDF', top: true }],
+  });
+
+  it('says what is missing from the result', async () => {
+    const user = await open();
+    mocks.inspect.mockResolvedValue([docx('/p/rapor.docx')]);
+    mocks.convert.mockImplementation(async () => ({ files: ['/p/rapor.pdf'], dir: null, notes: ['chart', 'comments'] }));
+    await addFiles(user, ['/p/rapor.docx']);
+    await user.click(await screen.findByRole('button', { name: 'PDF' }));
+    expect(await screen.findByText('Different or missing: charts, comments')).toBeInTheDocument();
+  });
+
+  it('says that speaker notes are not printed', async () => {
+    const user = await open();
+    mocks.inspect.mockResolvedValue([{ ...docx('/p/sunum.pptx'), format: 'pptx', label: 'PPTX' }]);
+    mocks.convert.mockImplementation(async () => ({ files: ['/p/sunum.pdf'], dir: null, notes: ['speakerNotes', 'missingLetters'] }));
+    await addFiles(user, ['/p/sunum.pptx']);
+    await user.click(await screen.findByRole('button', { name: 'PDF' }));
+    expect(await screen.findByText('Different or missing: speaker notes, unsupported letters')).toBeInTheDocument();
+  });
 });

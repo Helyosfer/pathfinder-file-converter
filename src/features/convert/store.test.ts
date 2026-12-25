@@ -3,6 +3,7 @@ import type { FileInfo, Format, Kind, Profile, Suggestion } from '../../lib/ipc'
 import {
   commonTargets,
   compressTask,
+  compressedAs,
   canCompress,
   compressKinds,
   offersJpg,
@@ -172,13 +173,25 @@ describe('compressTask', () => {
     expect(compressTask(info('a.png'), 1_000_000)).toEqual({ op: 'compress', maxBytes: 1_000_000, to: null, label: 'PNG' });
   });
 
-  it('falls back to JPG for formats compression cannot write', () => {
-    expect(compressTask(info('a.heic', [], null, 'image', 'heic'), 1_000_000)).toMatchObject({ to: 'jpeg', label: 'JPG' });
+  it('leaves formats that cannot be written to the backend: JPG, unless the file is small already', () => {
+    const heic = info('a.heic', [], null, 'image', 'heic');
+    const task = compressTask(heic, 1_000_000);
+    expect(task).toMatchObject({ to: null, label: 'JPG' });
+    expect(compressedAs(heic, task.to)).toBe('jpeg');
+    expect(offersJpg(task, heic)).toBe(false);
+    expect(compressTask(heic, 1_000_000, 'jpeg')).toMatchObject({ to: 'jpeg', label: 'JPG' });
   });
 
   it('asking for the source format means keeping it', () => {
     expect(compressTask(info('a.png'), 5, 'png')).toMatchObject({ to: null });
     expect(compressTask(info('a.png'), 5, 'webp')).toMatchObject({ to: 'webp', label: 'WEBP' });
+  });
+
+  it('leaves the choice for a GIF to the backend: an animated one stays a GIF', () => {
+    const gif = info('a.gif', [], null, 'image', 'gif');
+    expect(compressTask(gif, 5)).toEqual({ op: 'compress', maxBytes: 5, to: null, label: 'GIF' });
+    expect(compressTask(gif, 5, 'webp')).toMatchObject({ to: 'webp' });
+    expect(offersJpg(compressTask(gif, 5), gif)).toBe(false);
   });
 
   it('keeps PDFs as PDF whatever is asked (only their page images are recompressed)', () => {
@@ -196,8 +209,10 @@ describe('canCompress', () => {
       info('b.pdf', ['jpeg', 'png'], null, 'pdf', 'pdf'),
       info('c.mp4', ['webm'], null, 'video', 'mp4'),
       info('d.flac', ['mp3'], null, 'audio', 'flac'),
+      // Çizimi arka uç küçültmez.
+      info('e.svg', ['png', 'pdf'], null, 'image', 'svg'),
     );
-    expect(s.map(canCompress)).toEqual([true, true, false, false]);
+    expect(s.map(canCompress)).toEqual([true, true, false, false, false]);
     const busy = reducer(s, { type: 'start', path: 'b.pdf', id: 'j', task: compressTask(s[1].info, 5) });
     expect(canCompress(busy[1])).toBe(false);
     expect(compressKinds).toEqual(['image', 'pdf']);
@@ -269,9 +284,16 @@ describe('profilePlan', () => {
   it('keeps the original image format or JPG fallback without a target', () => {
     expect(profilePlan(files, profile({ maxBytes: 2_000_000 }))).toMatchObject([
       { path: 'a.png', task: { op: 'compress', to: null } },
-      { path: 'b.heic', task: { op: 'compress', to: 'jpeg' } },
+      { path: 'b.heic', task: { op: 'compress', to: null, label: 'JPG' } },
       { path: 'e.pdf', task: { op: 'compress', to: null } },
     ]);
+  });
+
+  it('converts drawings but never compresses them', () => {
+    const items = add([], info('a.svg', ['png', 'jpeg'], null, 'image', 'svg'));
+    const saved = profile({ targets: { image: 'jpeg' }, maxBytes: 2_000_000 });
+    expect(profilePlan(items, saved)).toEqual([]);
+    expect(profilePlan(items, { ...saved, maxBytes: null })).toMatchObject([{ path: 'a.svg', task: { op: 'convert' } }]);
   });
 
   it('still compresses PDFs as PDFs when the image target is incompatible', () => {

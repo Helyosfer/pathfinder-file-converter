@@ -17,7 +17,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
-use pf_convert::{Gpu, HwVideo, SlotError, WhenBusy};
+use pf_convert::pdf_pages::{Info, Mode, PageRef};
+use pf_convert::{EbookCover, EbookOptions, EbookPreview, Gpu, HwVideo, SlotError, WhenBusy};
 use pf_core::Format;
 use serde::{Deserialize, Serialize};
 
@@ -69,8 +70,46 @@ pub enum Job {
         #[serde(default, skip_serializing_if = "is_false")]
         keep_metadata: bool,
     },
+    /// PDF'in sayfaları, boyutları ve imzası (`pf_convert::pdf_pages::info`).
+    #[serde(rename = "pdf_info")]
+    PdfInfo { src: PathBuf },
+    /// PDF sayfalarının küçük resimleri: uzun kenar `side` piksel, her biri hazır olunca gelir.
+    #[serde(rename = "pdf_thumbs")]
+    PdfThumbs {
+        src: PathBuf,
+        pages: Vec<u32>,
+        side: u32,
+    },
+    /// Sayfaları tek PDF'e ya da ayrı PDF'lere yazar (`pf_convert::pdf_pages::assemble`).
+    #[serde(rename = "pdf_pages")]
+    PdfPages {
+        sources: Vec<PathBuf>,
+        /// Kaynakların `Info::stamp`'leri: sayfaları listelendikten sonra değişen dosya kaydedilmez.
+        #[serde(default)]
+        stamps: Vec<String>,
+        pages: Vec<PageRef>,
+        mode: Mode,
+        #[serde(default)]
+        out_dir: Option<PathBuf>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        keep_metadata: bool,
+    },
     /// Bilgisayar taramasının hız ölçümü (`scan::bench`).
     Bench,
+    /// `src` belgesini verilen ayarlarla e-kitaba çevirir (`ebook.rs`). Ayarsız e-kitap `Convert`tir.
+    Ebook {
+        src: PathBuf,
+        #[serde(default)]
+        out_dir: Option<PathBuf>,
+        #[serde(default)]
+        options: EbookOptions,
+    },
+    /// E-kitap ayarlarının ilk hâli: öneriler ve bölümler.
+    #[serde(rename = "ebook_preview")]
+    EbookPreview { src: PathBuf },
+    /// Kapak olarak seçilen `src` resminin küçük hâli.
+    #[serde(rename = "ebook_cover")]
+    EbookCover { src: PathBuf },
 }
 
 fn is_false(b: &bool) -> bool {
@@ -94,10 +133,23 @@ enum Msg {
     Done {
         files: Vec<PathBuf>,
         dir: Option<PathBuf>,
+        /// Çıktıya girmeyen ya da değişen şeylerin kodları.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        notes: Vec<String>,
     },
     Compressed(Compressed),
+    PdfInfo(Info),
+    /// Küçük resim (base64 JPEG); sayfa çizilemediyse `jpeg` yoktur.
+    Thumb {
+        page: u32,
+        jpeg: Option<String>,
+    },
+    /// Bütün küçük resimler gönderildi.
+    Drawn,
     /// Ölçüm süresi (ms).
     Bench(u64),
+    EbookPreview(EbookPreview),
+    EbookCover(EbookCover),
     Failed(String),
 }
 
@@ -114,6 +166,7 @@ pub enum GpuEvent {
 pub struct Outcome {
     pub files: Vec<PathBuf>,
     pub dir: Option<PathBuf>,
+    pub notes: Vec<String>,
 }
 
 /// Küçültmenin sonucu.
@@ -127,12 +180,16 @@ pub struct Compressed {
 }
 
 /// İşçinin başarılı yanıtı.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Reply {
     Gpu(Option<Gpu>),
     Converted(Outcome),
     Compressed(Compressed),
+    PdfInfo(Info),
+    Drawn,
     Bench { ms: u64 },
+    EbookPreview(EbookPreview),
+    EbookCover(EbookCover),
 }
 
 // ---------------------------------------------------------------- işçi tarafı
@@ -148,6 +205,8 @@ pub fn maybe_run() -> Option<i32> {
         let _ =
             rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL));
     }
+    #[cfg(target_os = "linux")]
+    limit_memory();
     // Geçici dosya defteri: işçi çökerse ya da makine kapanırsa arkada kalan `.pathfinder-*.tmp`
     // dosyaları bir sonraki açılışta güvenle temizlenebilsin (bkz. `pf_convert::journal`).
     // Defter açılamazsa iş yine yapılır, yalnızca çökme sonrası temizlik kaydı tutulmaz.
@@ -158,6 +217,32 @@ pub fn maybe_run() -> Option<i32> {
     pf_convert::journal::finish();
     Some(code)
 }
+
+/// İşçinin kullanabileceği bellek (bayt): bilgisayarınkinin dörtte üçü. Aşan ayırma başarısız olur ve
+/// iş `memory` koduyla biter; sınırsız iş bütün bilgisayarı dondururdu. Bellek okunamazsa `None`.
+#[cfg(any(target_os = "linux", windows))]
+fn most_memory() -> Option<u64> {
+    let total = crate::scan::memory_mb();
+    (total > 0).then(|| (total * 3 / 4).max(LEAST_MEMORY_MB) << 20)
+}
+
+/// pf-ffmpeg'e geçmez (`pf_convert::video`): ekran kartı sürücüleri çok yer ayırıp az kullanır.
+/// Windows'ta sınır iş nesnesindedir ve yalnız gerçekten kullanılacak belleği saydığı için ona da geçer.
+#[cfg(target_os = "linux")]
+fn limit_memory() {
+    use rustix::process::{getrlimit, setrlimit, Resource, Rlimit};
+    let Some(most) = most_memory() else { return };
+    let now = getrlimit(Resource::Data);
+    let current = Some(now.current.map_or(most, |c| c.min(most)));
+    let _ = setrlimit(Resource::Data, Rlimit { current, ..now });
+}
+
+/// Az bellekli bilgisayarda da işçiye bırakılan bellek (MB).
+#[cfg(any(target_os = "linux", windows))]
+const LEAST_MEMORY_MB: u64 = 3072;
+
+/// Rust'ın, bellek ayrılamayınca süreci bitirmeden önce standart hataya yazdığı.
+const NO_MEMORY: &[u8] = b"memory allocation of ";
 
 /// Defterlerin durduğu dizin: veri dizininde `gecici/`.
 fn journal_dir(data: &Path) -> PathBuf {
@@ -193,6 +278,12 @@ fn serve(input: impl BufRead, out: impl Write + Send) -> i32 {
             std::thread::sleep(Duration::from_secs(60));
         },
         "crash" => std::process::abort(),
+        // Bilgisayarda olandan çok bellek ister; sayfaları kullanılmaz.
+        "memory" => {
+            let all = usize::try_from(crate::scan::memory_mb() << 20).unwrap_or(0);
+            let most = (all / 8 * 7).max(usize::MAX >> 32);
+            drop(std::hint::black_box(Vec::<u8>::with_capacity(most)));
+        }
         _ => {}
     }
 
@@ -262,6 +353,7 @@ fn serve(input: impl BufRead, out: impl Write + Send) -> i32 {
                 Ok(o) => send(&Msg::Done {
                     files: o.files,
                     dir: o.dir,
+                    notes: o.notes.into_iter().map(str::to_owned).collect(),
                 }),
                 Err(e) => send(&Msg::Failed(e.code().to_string())),
             }
@@ -293,12 +385,91 @@ fn serve(input: impl BufRead, out: impl Write + Send) -> i32 {
                 Err(e) => send(&Msg::Failed(e.code().to_string())),
             }
         }
+        Job::PdfInfo { src } => match pf_convert::pdf_pages::info(&src) {
+            Ok(i) => send(&Msg::PdfInfo(i)),
+            Err(e) => send(&Msg::Failed(e.code().to_string())),
+        },
+        Job::PdfThumbs { src, pages, side } => {
+            let mut ready = |page, jpeg: Option<Vec<u8>>| {
+                send(&Msg::Thumb {
+                    page,
+                    jpeg: jpeg.map(|j| base64(&j)),
+                })
+            };
+            match pf_convert::pdf_pages::thumbnails(&src, &pages, side, &ctl, &mut ready) {
+                Ok(()) => send(&Msg::Drawn),
+                Err(e) => send(&Msg::Failed(e.code().to_string())),
+            }
+        }
+        Job::PdfPages {
+            sources,
+            stamps,
+            pages,
+            mode,
+            out_dir,
+            keep_metadata,
+        } => {
+            let opts = pf_convert::Options {
+                out_dir,
+                keep_metadata,
+                ..pf_convert::Options::default()
+            };
+            match pf_convert::pdf_pages::assemble(&sources, &stamps, &pages, mode, &opts, &ctl) {
+                Ok(o) => send(&Msg::Done {
+                    files: o.files,
+                    dir: o.dir,
+                    notes: o.notes.into_iter().map(str::to_owned).collect(),
+                }),
+                Err(e) => send(&Msg::Failed(e.code().to_string())),
+            }
+        }
         Job::Bench => {
             let ms = crate::scan::bench().as_millis();
             send(&Msg::Bench(u64::try_from(ms).unwrap_or(u64::MAX)));
         }
+        Job::Ebook {
+            src,
+            out_dir,
+            options,
+        } => {
+            let opts = pf_convert::Options {
+                out_dir,
+                ebook: Some(options),
+                ..pf_convert::Options::default()
+            };
+            match pf_convert::convert(&src, Format::Epub, &opts, &ctl) {
+                Ok(o) => send(&Msg::Done {
+                    files: o.files,
+                    dir: o.dir,
+                    notes: o.notes.into_iter().map(str::to_owned).collect(),
+                }),
+                Err(e) => send(&Msg::Failed(e.code().to_string())),
+            }
+        }
+        Job::EbookPreview { src } => match pf_convert::ebook_preview(&src) {
+            Ok(p) => send(&Msg::EbookPreview(p)),
+            Err(e) => send(&Msg::Failed(e.code().to_string())),
+        },
+        Job::EbookCover { src } => match pf_convert::ebook_cover(&src) {
+            Ok(c) => send(&Msg::EbookCover(c)),
+            Err(e) => send(&Msg::Failed(e.code().to_string())),
+        },
     }
     0
+}
+
+/// İkili veri JSON satırında metin olarak taşınır.
+fn base64(data: &[u8]) -> String {
+    const SET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = u32::from_be_bytes([0, c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)]);
+        for i in 0..4 {
+            let six = (n >> (18 - 6 * i)) as usize & 63;
+            out.push(if i <= c.len() { SET[six] as char } else { '=' });
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------- ana süreç tarafı
@@ -429,6 +600,50 @@ pub fn bench() -> Result<u64, String> {
     }
 }
 
+/// PDF'in sayfalarını okur.
+pub fn pdf_info(src: &Path) -> Result<Info, String> {
+    let job = Job::PdfInfo {
+        src: src.to_path_buf(),
+    };
+    match run(&job, &AtomicBool::new(false), &|_| {})? {
+        Reply::PdfInfo(i) => Ok(i),
+        _ => Err("internal".into()),
+    }
+}
+
+/// Sayfaların küçük resimlerini (base64 JPEG) hazır oldukça `ready`'ye verir.
+pub fn pdf_thumbs(
+    src: &Path,
+    pages: Vec<u32>,
+    side: u32,
+    cancel: &AtomicBool,
+    ready: impl FnMut(u32, Option<String>),
+) -> Result<(), String> {
+    let job = Job::PdfThumbs {
+        src: src.to_path_buf(),
+        pages,
+        side,
+    };
+    let mut cmd = Command::new(std::env::current_exe().map_err(|_| "internal")?);
+    cmd.arg(FLAG);
+    match run_with_events(cmd, &job, cancel, &|_| {}, IDLE_TIMEOUT, |_| {}, ready)? {
+        Reply::Drawn => Ok(()),
+        _ => Err("internal".into()),
+    }
+}
+
+/// Sayfaları kaydeder (`Job::PdfPages`).
+pub fn pdf_pages(
+    job: &Job,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(f32),
+) -> Result<Outcome, String> {
+    match run(job, cancel, progress)? {
+        Reply::Converted(o) => Ok(o),
+        _ => Err("internal".into()),
+    }
+}
+
 /// `cmd` işçiyi başlatan komuttur (testler ortam değişkeni ekleyebilsin diye dışarıdan gelir).
 /// Hata durumunda arayüzün çevirdiği kısa kod döner: dönüştürücünün kendi kodları ya da
 /// `cancelled`, `timeout`, `crashed`, `internal`.
@@ -443,12 +658,48 @@ pub fn run_with(
 }
 
 pub fn run_with_gpu(
+    cmd: Command,
+    job: &Job,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(f32),
+    idle_timeout: Duration,
+    gpu_event: impl FnMut(GpuEvent),
+) -> Result<Reply, String> {
+    run_with_events(
+        cmd,
+        job,
+        cancel,
+        progress,
+        idle_timeout,
+        gpu_event,
+        |_, _| {},
+    )
+}
+
+/// İşçinin standart hatasını kendimizinkine geçirir; işçi belleksiz kalıp ölüyorsa haber verir.
+fn watch_memory(from: impl std::io::Read + Send + 'static) -> mpsc::Receiver<()> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut from, mut line) = (BufReader::new(from), vec![]);
+        while from.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+            let _ = std::io::stderr().write_all(&line);
+            if line.starts_with(NO_MEMORY) {
+                let _ = tx.send(());
+            }
+            line.clear();
+        }
+    });
+    rx
+}
+
+pub fn run_with_events(
     mut cmd: Command,
     job: &Job,
     cancel: &AtomicBool,
     progress: &dyn Fn(f32),
     idle_timeout: Duration,
     mut gpu_event: impl FnMut(GpuEvent),
+    mut thumb: impl FnMut(u32, Option<String>),
 ) -> Result<Reply, String> {
     // İşçinin defteri nerede: komut başka bir veri dizini verdiyse (testler) o, yoksa uygulamanınki.
     let data_dir = cmd
@@ -461,15 +712,16 @@ pub fn run_with_gpu(
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| "internal".to_string())?;
     let pid = child.id();
+    let starved = child.stderr.take().map(watch_memory);
     // İşçi işini standart girdiden okumadan hiçbir alt süreç başlatmaz: nesneye önce girer, sonra
     // başlattığı pf-ffmpeg de kendiliğinden içinde olur. Tanıtıcı bu işlevle (ya da uygulamayla)
     // kapanınca kalan süreçler biter.
     #[cfg(windows)]
-    let tree = pf_convert::win::Job::adopt(&child).ok();
+    let tree = pf_convert::win::Job::adopt_limited(&child, most_memory()).ok();
     let mut guard = KillOnDrop(Some(&mut child));
     let child = guard.0.as_mut().expect("süreç var");
 
@@ -513,12 +765,20 @@ pub fn run_with_gpu(
             }
             // Çok sayfalı çıktı klasörü açıldı: deftere girdiği için ayrıca izlenmez.
             Ok(Msg::Dir(_)) => last = Instant::now(),
-            Ok(Msg::Done { files, dir }) => {
-                break Some(Ok(Reply::Converted(Outcome { files, dir })))
+            Ok(Msg::Done { files, dir, notes }) => {
+                break Some(Ok(Reply::Converted(Outcome { files, dir, notes })))
             }
             Ok(Msg::Compressed(c)) => break Some(Ok(Reply::Compressed(c))),
             Ok(Msg::Gpu(gpu)) => break Some(Ok(Reply::Gpu(gpu))),
+            Ok(Msg::Thumb { page, jpeg }) => {
+                last = Instant::now();
+                thumb(page, jpeg);
+            }
+            Ok(Msg::PdfInfo(i)) => break Some(Ok(Reply::PdfInfo(i))),
+            Ok(Msg::Drawn) => break Some(Ok(Reply::Drawn)),
             Ok(Msg::Bench(ms)) => break Some(Ok(Reply::Bench { ms })),
+            Ok(Msg::EbookPreview(p)) => break Some(Ok(Reply::EbookPreview(p))),
+            Ok(Msg::EbookCover(c)) => break Some(Ok(Reply::EbookCover(c))),
             Ok(Msg::Failed(code)) => break Some(Err(code)),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if cancel.load(Ordering::Relaxed) {
@@ -533,9 +793,20 @@ pub fn run_with_gpu(
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break None,
         }
+        // Her sayfada ileti gönderen iş hiç sessiz kalmaz: iptal yukarıdaki beklemeye bırakılmaz.
+        if cancel.load(Ordering::Relaxed) {
+            stop_reason = Some("cancelled");
+            let _ = child.kill();
+            break None;
+        }
     };
     let _ = child.wait();
     guard.0 = None;
+    // İleti işçi ölmeden yazılır; okuyan iş parçacığına kısa bir süre tanınır.
+    if result.is_none() && stop_reason.is_none() {
+        let told = starved.map(|s| s.recv_timeout(Duration::from_millis(500)));
+        stop_reason = matches!(told, Some(Ok(()))).then_some("memory");
+    }
     // İşçi öldürüldüyse pf-ffmpeg geçici dosyayı hâlâ açık tutabilir; aşağıdaki temizlikten önce biter.
     #[cfg(windows)]
     if let Some(tree) = &tree {
@@ -734,7 +1005,9 @@ mod tests {
             .collect();
         assert!(matches!(msgs.first(), Some(Msg::Progress(_))));
         match msgs.last() {
-            Some(Msg::Done { files, dir: None }) => assert_eq!(files[0], d.path().join("a.png")),
+            Some(Msg::Done {
+                files, dir: None, ..
+            }) => assert_eq!(files[0], d.path().join("a.png")),
             other => panic!("{other:?}"),
         }
     }
@@ -862,7 +1135,9 @@ mod tests {
         })
         .unwrap();
         match serve_lines(job).last() {
-            Some(Msg::Done { files, dir: None }) => assert_eq!(files[..], [out.join("a.png")]),
+            Some(Msg::Done {
+                files, dir: None, ..
+            }) => assert_eq!(files[..], [out.join("a.png")]),
             other => panic!("{other:?}"),
         }
         assert!(!d.path().join("a.png").exists());

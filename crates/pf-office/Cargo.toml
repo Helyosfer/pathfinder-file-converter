@@ -1,0 +1,30 @@
+[package]
+name = "pf-office"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+# E-kitap ayarları işçi sürece ve arayüze gider.
+serde.workspace = true
+# Dizgi motoru (Apache-2.0): satır ve sayfa bölme, tablolar, yazı tipi gömme, PDF yazma. Ağ ve
+# paket yükleyici `typst-kit`tedir, alınmaz; `World` yalnızca bellekteki dosyaları verir.
+typst = "0.15"
+typst-layout = "0.15"
+typst-pdf = "0.15"
+# DOCX/XLSX kabı. Yalnızca deflate: Office başka sıkıştırma yazmaz.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Resimleri dizgi motoruna vermeden önce denetlemek için (bozuk resim bütün belgeyi düşürmesin).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+roxmltree = "0.21"
+quick-xml = "0.42"
+# Dizgi motorunun yazı tipi okuyucusu; eğri yazıda harflerin çizgileri doğrudan ondan alınır.
+ttf-parser = "0.25"
+# Bizim yazı tiplerimizde olmayan harfler (Çince, Japonca…) için bilgisayardakileri bulur; SVG çeviren
+# usvg zaten kullanır.
+fontdb = "0.23"
+
+[dev-dependencies]
+tempfile.workspace = true

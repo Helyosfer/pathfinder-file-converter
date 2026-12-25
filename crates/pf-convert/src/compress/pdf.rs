@@ -19,9 +19,10 @@
 //!
 //! Kaynaktaki JPEG, yeniden kodlanmış hâlinden küçükse ya da kazanç çok azsa olduğu gibi kalır.
 
-mod doc;
+pub(crate) mod doc;
 mod picture;
 mod place;
+mod rescue;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;

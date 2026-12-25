@@ -20,6 +20,9 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "THIRD_PARTY_LICENSES.md"
+VERSION = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+SOURCE_ARCHIVE = f"pathfinder-{VERSION}-corresponding-source.tar.gz"
+PUBLIC_REPO = "https://github.com/Helyosfer/pathfinder-file-converter"
 TARGET_TRIPLE = os.environ.get("PF_LICENSE_TARGET") or "x86_64-unknown-linux-gnu"
 WINDOWS = "windows" in TARGET_TRIPLE
 SYSTEM = "Windows" if WINDOWS else "Linux"
@@ -401,6 +404,14 @@ def collect_cargo_classified() -> tuple[list[dict], list[dict]]:
             "source_url": f"https://static.crates.io/crates/{name}/{name}-{ver}.crate",
             "repository": repo,
         }
+        # `[patch.crates-io]`: depodaki değiştirilmiş kopya. Kaynağı özgün arşiv değildir.
+        if p["source"] is None:
+            changes = manifest_dir / "PATHFINDER.md"
+            if not changes.is_file():
+                raise RuntimeError(f"Değiştirilmiş paketin değişiklik listesi yok: {changes}")
+            rec["modified"] = changes.relative_to(ROOT).as_posix()
+            rec["original_url"] = rec["source_url"]
+            rec["source_url"] = f"{PUBLIC_REPO}/tree/v{VERSION}/{manifest_dir.relative_to(ROOT).as_posix()}"
         if in_linux_runtime:
             ok, chosen, is_mpl = evaluate_main_app_license(lic)
             if not ok:
@@ -490,6 +501,91 @@ def collect_npm_classified() -> tuple[list[dict], list[dict]]:
     return bundled_runtime, build_only
 
 
+# `pf-office` içine gömülen yazı tipleri: (ad, sürüm, lisans, dosya kalıbı, lisans dosyası, metinde geçmesi gerekenler, kaynak).
+OFFICE_FONT_DIR = ROOT / "crates/pf-office/fonts"
+OFL_TEXT = "SIL OPEN FONT LICENSE Version 1.1"
+OFFICE_FONTS = [
+    ("Caladea", "1.002", "Apache-2.0", "Caladea-*.ttf", "LICENSE-Caladea.txt",
+     ["Huerta Tipografia", "Version 2.0, January 2004"], "https://github.com/huertatipografica/Caladea"),
+    ("Carlito", "1.103", "OFL-1.1", "Carlito-*.ttf", "LICENSE-Carlito.txt",
+     ["tyPoland Lukasz Dziedzic", OFL_TEXT], "https://github.com/googlefonts/carlito"),
+    ("DejaVu Sans", "2.37", "Bitstream-Vera", "DejaVuSans*.ttf", "LICENSE-DejaVu.txt",
+     ["Bitstream, Inc.", "Tavmjung Bah"], "https://dejavu-fonts.github.io/"),
+    ("Liberation Fonts", "2.1.5", "OFL-1.1", "Liberation*.ttf", "LICENSE-Liberation.txt",
+     ["Red Hat, Inc.", OFL_TEXT], "https://github.com/liberationfonts/liberation-fonts"),
+    ("Pathfinder Narrow Sans", "1.0", "OFL-1.1", "PathfinderNarrowSans-*.ttf", "LICENSE-Liberation.txt",
+     ["Red Hat, Inc.", "modified version of Liberation Sans", OFL_TEXT],
+     "https://github.com/liberationfonts/liberation-fonts"),
+    ("STIX Two Math", "2.12", "OFL-1.1", "STIXTwoMath-*.ttf", "LICENSE-STIX-OFL.txt",
+     ["The STIX Fonts Project Authors", OFL_TEXT], "https://github.com/stipub/stixfonts"),
+]
+
+
+def office_font_records() -> list[dict]:
+    """Gömülü yazı tipleri. Listede olmayan bir dosya ya da GPL'li Liberation Sans Narrow kabul edilmez."""
+    rest = {f.name for f in OFFICE_FONT_DIR.glob("*.[to]tf")}
+    out = []
+    for name, ver, lic, pattern, text_file, needles, url in OFFICE_FONTS:
+        files = {f.name for f in OFFICE_FONT_DIR.glob(pattern)}
+        text = (OFFICE_FONT_DIR / text_file).read_text(encoding="utf-8")
+        missing = [n for n in needles if n not in text]
+        if not files or missing or any("LiberationSansNarrow" in f for f in files):
+            raise RuntimeError(f"Gömülü yazı tipi ya da lisans metni beklenen değil: {name} {missing}")
+        rest -= files
+        out.append({
+            "name": name, "version": ver, "ecosystem": "font", "direct": True,
+            "license_expression": lic, "chosen_license": lic, "is_mpl": False,
+            "distribution_class": "bundled_frontend", "packages": ["tar.gz", "AppImage", "deb"],
+            "source_url": url, "corresponding_source_required": False,
+            "files": sorted(files), "text_file": text_file,
+        })
+    if rest:
+        raise RuntimeError(f"Lisansı yazılmamış gömülü yazı tipi: {sorted(rest)}")
+    return out
+
+
+# `pf-office` içine gömülen, başkasından alınmış veri tabloları: (ad, sürüm, dosyalar, metinde geçmesi gereken,
+# kaynak, alınan şey). Hepsi Apache-2.0'dır; özgün bildirim `scripts/licenses/<ad>-<sürüm>.NOTICE.txt`.
+OFFICE_DIR = ROOT / "crates/pf-office"
+OFFICE_TABLES = [
+    ("docx4j", "17.3.0", ["fonts/satir-olculeri.txt", "src/lookalikes.txt", "src/drawing/warps.txt"],
+     "Copyright 2007-2025 Plutext Pty Ltd", "https://github.com/plutext/docx4j/tree/docx4j-17.3.0",
+     "Yazı tiplerinin satır ölçüleri (`word-line-metrics.properties`; `lookalikes.txt`te bir bölümü) ve ECMA-376'nın "
+     "eğri yazı tanımları (`presetTextWarpDefinitions.xml`), başka biçimde yazılmış"),
+    ("apache-poi", "5.5.1", ["src/drawing/presets.txt"],
+     "The Apache Software Foundation", "https://github.com/apache/poi/tree/REL_5_5_1",
+     "ECMA-376'nın hazır şekil tanımları (`presetShapeDefinitions.xml`), başka biçimde yazılmış"),
+]
+# Kendi ölçtüğümüz sayılar; nereden okundukları crates/pf-office/fonts/README.md'de.
+OWN_TABLES = {"fonts/formul-olculeri.txt", "fonts/harf-araliklari.txt", "fonts/harf-genislikleri.txt"}
+
+
+def office_table_records() -> list[dict]:
+    """Gömülü veri tabloları. Kaynağı yukarıda yazılmamış bir tablo kabul edilmez."""
+    found = {
+        f.relative_to(OFFICE_DIR).as_posix()
+        for part in ("fonts", "src")
+        for f in (OFFICE_DIR / part).rglob("*")
+        if f.is_file() and f.suffix not in (".rs", ".md", ".ttf", ".otf") and not f.name.startswith("LICENSE-")
+    }
+    known = OWN_TABLES.union(*(files for _, _, files, *_ in OFFICE_TABLES))
+    if found != known:
+        raise RuntimeError(f"Kaynağı yazılmamış ya da eksik veri tablosu (OFFICE_TABLES): {sorted(found ^ known)}")
+    out = []
+    for name, ver, files, needle, url, what in OFFICE_TABLES:
+        notice = ROOT / "scripts/licenses" / f"{name}-{ver}.NOTICE.txt"
+        if needle not in notice.read_text(encoding="utf-8"):
+            raise RuntimeError(f"Veri tablosunun bildirimi beklenen değil: {name}")
+        out.append({
+            "name": name, "version": ver, "ecosystem": "data", "direct": True,
+            "license_expression": "Apache-2.0", "chosen_license": "Apache-2.0", "is_mpl": False,
+            "distribution_class": "bundled_frontend", "packages": ["tar.gz", "AppImage", "deb"],
+            "source_url": url,
+            "corresponding_source_required": False, "files": files, "what": what,
+        })
+    return out
+
+
 def find_notice_files(dir_path: pathlib.Path, extra_rel: str | None = None) -> list[pathlib.Path]:
     found: list[pathlib.Path] = []
     if not dir_path.is_dir():
@@ -562,8 +658,44 @@ WORKSPACE_NOTICES = {
         "6934784e7188e98dd053370c79604c72b201e97a",
         "LICENSE",
         "86c9ae504639a2a0e68f46f244a95daa9011b955aa0d02cf70f09c06d10e26e4"
+    ],
+    "roman-numerals-rs-3.1.0": [
+        "ec81337f99d8b557a6fce10f674c054050551444",
+        "LICENCE.rst",
+        "c744ffc7e120b22e6620b613298dc003a2613c0ae489ee414fb1d473f24f916f"
+    ],
+    # Depoda ayrı lisans dosyası yok; lisans README'nin son bölümündedir.
+    "glidesort-0.1.2": [
+        "c4df9518ec23a424a867b3d50967f0aaafe3c0fd",
+        "README.md",
+        "08961b3f37120e88e205e2def4af6da46f9eba8700fa80553fd0b8d8bb3d208a"
     ]
 }
+
+
+# Aynı depodan çıkan paketler tek lisans dosyasını paylaşır: (depo commit'i, paketler,
+# [(depodaki dosya, scripts/licenses'teki ad, SHA-256)]). İlk dosya lisans, ötekiler NOTICE'tir.
+SHARED_NOTICES = [
+    (
+        "9dfd3a08500b7896045f907433cf7b4b02434fad",
+        ["typst-0.15.1", "typst-eval-0.15.1", "typst-html-0.15.1", "typst-layout-0.15.1", "typst-library-0.15.1",
+         "typst-pdf-0.15.1", "typst-realize-0.15.1", "typst-svg-0.15.1", "typst-syntax-0.15.1", "typst-timing-0.15.1",
+         "typst-utils-0.15.1"],
+        [("LICENSE", "typst-0.15.1", "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"),
+         ("NOTICE", "typst-0.15.1.NOTICE", "1778244777547c281b6f5fa9fc0c18ab21f8d4491c803f64e09046800f5fcb26")],
+    ),
+    (
+        "3ffdf0588cf98050aad6edba51ca70162e1fb5b5",
+        ["krilla-0.8.2", "krilla-svg-0.8.1"],
+        [("LICENSE_MIT", "krilla-0.8.2", "9d1eb142840c7acfd5511b4dd298cece3f0053f5809228906445cd8a3365592f"),
+         ("NOTICE.md", "krilla-0.8.2.NOTICE", "7aa87a70e18c9c160b5a14e24b46a8e407858b21fed635920c701657b4bd7976")],
+    ),
+    (
+        "8273dfb09d493971b7bb12fe614d740cdc857175",
+        ["wasmi-1.1.0", "wasmi_collections-1.1.0", "wasmi_core-1.1.0", "wasmi_ir-1.1.0"],
+        [("LICENSE-MIT", "wasmi-1.1.0", "172bc1497507c1c363496bc23b0f16de8fa8e94befa85db6c8d9fa790e0a8657")],
+    ),
+]
 
 
 def collect_notices(out_dir: pathlib.Path) -> dict:
@@ -610,6 +742,44 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
             + " |"
         )
 
+    # Office belgeleri için gömülen yazı tipleri
+    fonts_dir = out_dir / "app" / "fonts"
+    fonts_dir.mkdir(parents=True, exist_ok=True)
+    office_fonts = office_font_records()
+    font_index_rows: list[str] = []
+    for rec in office_fonts:
+        raw = (OFFICE_FONT_DIR / rec.pop("text_file")).read_bytes()
+        dst = fonts_dir / f"{rec['name'].replace(' ', '-')}-{rec['version']}-LICENSE.txt"
+        dst.write_bytes(raw)
+        rel_s = dst.relative_to(out_dir).as_posix()
+        rec["notice_files"] = [rel_s]
+        rec["notice_sha256"] = {rel_s: sha256_bytes(raw)}
+        rec["copyright_summary"] = extract_copyright_lines(raw.decode("utf-8", errors="ignore"))[:3]
+        rec["verified"] = True
+        font_index_rows.append(f"| {rec['name']} | `{rec['version']}` | {rec['chosen_license']} | `{rel_s}` |")
+
+    # Aynı motora gömülen, başkasından alınmış veri tabloları
+    data_dir = out_dir / "app" / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    office_tables = office_table_records()
+    data_index_rows: list[str] = []
+    for rec in office_tables:
+        rec.pop("what")
+        ident = f"{rec['name']}-{rec['version']}"
+        rec["notice_sha256"] = {}
+        for kind, src in (("NOTICE", ROOT / "scripts/licenses" / f"{ident}.NOTICE.txt"), ("LICENSE", ROOT / "LICENSE-APACHE")):
+            raw = src.read_bytes()
+            (data_dir / f"{ident}-{kind}.txt").write_bytes(raw)
+            rec["notice_sha256"][f"app/data/{ident}-{kind}.txt"] = sha256_bytes(raw)
+        rec["notice_files"] = list(rec["notice_sha256"])
+        rec["copyright_summary"] = extract_copyright_lines((out_dir / rec["notice_files"][0]).read_text(encoding="utf-8"))[:1]
+        rec["verified"] = True
+        data_index_rows.append(
+            f"| {rec['name']} | `{rec['version']}` | {rec['chosen_license']} | "
+            + ", ".join(f"`{pathlib.PurePath(f).name}`" for f in rec["files"]) + " | "
+            + ", ".join(f"`{f}`" for f in rec["notice_files"]) + " |"
+        )
+
     # Zorunlu ön yüz telif metinleri doğrulaması (React Meta + IBM Plex Sans OFL 1.1)
     react_lic = (frontend_dir / f"react-{next(r['version'] for r in bundled_npm if r['name']=='react')}-LICENSE").read_text(encoding="utf-8")
     if "Meta Platforms, Inc." not in react_lic:
@@ -630,6 +800,8 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
     for rec in static_rust:
         crate_dir = pathlib.Path(rec["manifest_dir"])
         files = find_notice_files(crate_dir, rec.get("license_file"))
+        if rec.get("modified"):
+            files.append(ROOT / rec["modified"])
         # Rust paketinin üst dizinindeki lisans, gömülü veri ve C kodunu kapsamayabilir.
         embedded = {
             'hayro-cmap': ['assets/LICENSE.txt'],
@@ -646,14 +818,19 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
         rec["embedded_notices"] = {}
         ident = f"{rec['name']}-{rec['version']}"
         workspace = WORKSPACE_NOTICES.get(ident)
+        shared = [(rev, src, name, want) for rev, idents, texts in SHARED_NOTICES if ident in idents for src, name, want in texts]
         if workspace:
-            revision, source, expected = workspace
+            shared = [(workspace[0], workspace[1], ident, workspace[2])]
+        notice = None
+        for revision, source, name, expected in shared:
             vcs = json.loads((crate_dir / ".cargo_vcs_info.json").read_text())
-            notice = ROOT / "scripts/licenses" / (ident + ".txt")
-            if vcs["git"]["sha1"] != revision or sha256_bytes(notice.read_bytes()) != expected:
+            path = ROOT / "scripts/licenses" / (name + ".txt")
+            if vcs["git"]["sha1"] != revision or sha256_bytes(path.read_bytes()) != expected:
                 raise RuntimeError(f"Üst dizin lisans kaynağı değişti: {ident}")
-            rec["workspace_notice_url"] = f"{rec['repository']}/blob/{revision}/{source}"
-            files.append(notice)
+            if notice is None:
+                rec["workspace_notice_url"] = f"{rec['repository']}/blob/{revision}/{source}"
+                notice = path
+            files.append(path)
         saved_rel = []
         copyrights = []
         hashes = {}
@@ -689,8 +866,9 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
                 dst.write_bytes(raw)
                 dedup_map[h] = dst.relative_to(out_dir).as_posix()
             rel_s = dedup_map[h]
-            if workspace and f == notice:
-                rec["workspace_notice_file"] = rel_s
+            if f.is_relative_to(ROOT / "scripts/licenses"):
+                if f == notice:
+                    rec["workspace_notice_file"] = rel_s
                 original = None
             else:
                 original = f.relative_to(crate_dir).as_posix()
@@ -705,7 +883,7 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
         rec["verified"] = bool(saved_rel)
         rec.pop("manifest_dir", None)
         rust_index_rows.append(
-            f"| `{rec['name']}` | `{rec['version']}` | {rec['chosen_license']} | "
+            f"| `{rec['name']}`{' (modified by Pathfinder)' if rec.get('modified') else ''} | `{rec['version']}` | {rec['chosen_license']} | "
             + (", ".join(f"`{r}`" for r in saved_rel) if saved_rel else "Cargo.toml SPDX metadata only")
             + " |"
         )
@@ -806,6 +984,20 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
         "|---|---|---|---|",
         *frontend_index_rows,
         "",
+        "## Fonts Embedded for Office Documents (`app/fonts/`)",
+        "",
+        "| Font | Version | License | Verbatim License File |",
+        "|---|---|---|---|",
+        *font_index_rows,
+        "",
+        "## Data Tables Embedded for Office Documents (`app/data/`)",
+        "",
+        "Numbers and shape definitions taken from these projects and rewritten in another form.",
+        "",
+        "| Source | Version | License | Tables in `crates/pf-office` | Verbatim Files |",
+        "|---|---|---|---|---|",
+        *data_index_rows,
+        "",
         f"## Statically Linked {SYSTEM} Runtime Rust Crates (`app/notices/`)",
         "",
         "| Crate | Version | Chosen License | Verbatim Notice Files |",
@@ -890,7 +1082,7 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
     if WINDOWS:
         # Linux paketlerine özgü kayıtlar Windows paketinde yok; paket türü de farklı.
         appimage_entries, optional_entries, system_entries = [], [], []
-        for r in [*static_rust, *bundled_npm, *sidecar_entries, lame_entry]:
+        for r in [*static_rust, *bundled_npm, *office_fonts, *office_tables, *sidecar_entries, lame_entry]:
             if r.get("packages"):
                 r["packages"] = ["setup.exe", "zip"]
         lame_entry["notice_files"] = [f"ffmpeg/lame-{lame_ver}-COPYING"]
@@ -902,7 +1094,7 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
             "static_app_rust": len(static_rust),
             "static_app_rust_unique_notices": len(dedup_map),
             "static_app_rust_without_file": len(missing_notice_crates),
-            "bundled_frontend": len(bundled_npm),
+            "bundled_frontend": len(bundled_npm) + len(office_fonts) + len(office_tables),
             "sidecar_pf_ffmpeg": len(sidecar_entries),
             "dynamic_lame": 1,
             "appimage_runtime": len(appimage_entries),
@@ -914,6 +1106,8 @@ def collect_notices(out_dir: pathlib.Path) -> dict:
         "components": (
             static_rust
             + bundled_npm
+            + office_fonts
+            + office_tables
             + sidecar_entries
             + [lame_entry]
             + appimage_entries
@@ -943,7 +1137,7 @@ def generate_markdown() -> str:
     lines.append("# Third-Party Licenses & Notices (Üçüncü Taraf Lisans Bildirimleri)")
     lines.append("")
     lines.append("> Bu dosya `scripts/gen-licenses.py --write` ile gerçek Linux `x86_64` dağıtım")
-    lines.append("> grafiğinden otomatik üretilir ve CI tarafından denetlenir (`scripts/gen-licenses.py --check`).")
+    lines.append("> grafiğinden otomatik üretilir ve `scripts/check.sh` içinde denetlenir (`scripts/gen-licenses.py --check`).")
     lines.append("> İkili paketlerde her dağıtılan bileşenin özgün telif/lisans/NOTICE metinleri `licenses/`")
     lines.append("> dizininde (`licenses/app/INDEX.md`, `licenses/ffmpeg/`, `licenses/lame/`, `licenses/openh264/`, `licenses/appimage/`,")
     lines.append("> `licenses/inventory.json`) ve karşılık kaynak bilgileri `SOURCE-OFFER.txt` içinde sunulur.")
@@ -972,11 +1166,11 @@ def generate_markdown() -> str:
     lines.append(f"- **LAME {lame_ver}** — **LGPL-2.0-or-later** (`SHA-256: {lame_sha}`)")
     lines.append(f"- Üst kaynak: {lame_url}")
     lines.append("- Ana `pathfinder` ikilisine statik bağlanmaz; çalışma zamanında `dlopen` ile yüklenir ve kullanıcı tarafından uyumlu bir derlemeyle değiştirilebilir.")
-    lines.append("- Özgün metin: `licenses/lame/lame-4.1-COPYING`; karşılık kaynak arşivi: `pathfinder-0.1.0-corresponding-source.tar.gz`.")
+    lines.append(f"- Özgün metin: `licenses/lame/lame-4.1-COPYING`; karşılık kaynak arşivi: `{SOURCE_ARCHIVE}`.")
     lines.append("")
     lines.append("### B. `pf-ffmpeg` Yan İkilisi (`scripts/build-ffmpeg.sh`)")
     lines.append("")
-    lines.append("`pf-ffmpeg`, ana sürece bağlanmayan ayrı bir yürütülebilir yan ikilidir (`--disable-gpl`, `--disable-nonfree`, `--disable-version3`, `--disable-network`, yalnızca `file`/`pipe`). Özgün lisans metinleri ve `buildconf.txt` her pakette `licenses/ffmpeg/` altında, tam karşılık kaynaklar `pathfinder-0.1.0-corresponding-source.tar.gz` içinde sunulur.")
+    lines.append(f"`pf-ffmpeg`, ana sürece bağlanmayan ayrı bir yürütülebilir yan ikilidir (`--disable-gpl`, `--disable-nonfree`, `--disable-version3`, `--disable-network`, yalnızca `file`/`pipe`). Özgün lisans metinleri ve `buildconf.txt` her pakette `licenses/ffmpeg/` altında, tam karşılık kaynaklar `{SOURCE_ARCHIVE}` içinde sunulur.")
     lines.append("")
     lines.append("| Bileşen | Sürüm | Lisans | Üst Kaynak | Arşiv SHA-256 |")
     lines.append("|---|---|---|---|---|")
@@ -995,7 +1189,7 @@ def generate_markdown() -> str:
     lines.append(f"### C. AppImage Çalışma Zamanı (Yalnızca `.AppImage` — `type2-runtime` {APPIMAGE_RUNTIME_TAG})")
     lines.append("")
     lines.append(f"- İkili SHA-256: `{APPIMAGE_RUNTIME_BIN_SHA256}` | Kaynak arşivi SHA-256: `{APPIMAGE_RUNTIME_SRC_SHA256}`")
-    lines.append("- Özgün tam lisans metni (`Copyright (c) 2004-23 probonopd` ve üçüncü taraf listesi dahil) ile tüm statik kütüphane bildirimleri `licenses/appimage/` altında, `type2-runtime` + `libfuse 3.15.0` + `squashfuse 0.5.2` karşılık kaynakları ve yeniden bağlama adımları `pathfinder-0.1.0-corresponding-source.tar.gz` içinde sunulur.")
+    lines.append(f"- Özgün tam lisans metni (`Copyright (c) 2004-23 probonopd` ve üçüncü taraf listesi dahil) ile tüm statik kütüphane bildirimleri `licenses/appimage/` altında, `type2-runtime` + `libfuse 3.15.0` + `squashfuse 0.5.2` karşılık kaynakları ve yeniden bağlama adımları `{SOURCE_ARCHIVE}` içinde sunulur.")
     lines.append("")
     lines.append("| Bileşen | Sürüm | Lisans | Özgün Bildirim Dosyası (`licenses/appimage/`) |")
     lines.append("|---|---|---|---|")
@@ -1014,9 +1208,25 @@ def generate_markdown() -> str:
         )
         lines.append(f"| `{r['name']}` | `{r['version']}` | {r['chosen_license']} | {note} |")
     lines.append("")
+    lines.append("Word, Excel, PowerPoint ve OpenDocument belgeleri için ana programa gömülen yazı tipleri (`crates/pf-office/fonts`; tam metinler `licenses/app/fonts/`):")
+    lines.append("")
+    lines.append("| Yazı tipi | Sürüm | Lisans | Dosya | Not |")
+    lines.append("|---|---|---|---:|---|")
+    for r in office_font_records():
+        note = "Liberation Sans 2.1.5'ten daraltılmış, adı değiştirilmiş sürüm (`scripts/fonts/make-narrow.py`)" if r["name"].startswith("Pathfinder") else "Değiştirilmedi"
+        lines.append(f"| {r['name']} | `{r['version']}` | {r['chosen_license']} | {len(r['files'])} | {note} |")
+    lines.append("")
+    lines.append("Aynı motora gömülen, başka projelerden alınmış veri tabloları (`crates/pf-office`; özgün NOTICE ve lisans metinleri `licenses/app/data/`):")
+    lines.append("")
+    lines.append("| Kaynak | Sürüm | Lisans | Tablolar | Alınan |")
+    lines.append("|---|---|---|---|---|")
+    for r in office_table_records():
+        files = ", ".join(f"`{f}`" for f in r["files"])
+        lines.append(f"| [{r['name']}]({r['source_url']}) | `{r['version']}` | {r['chosen_license']} | {files} | {r['what']} |")
+    lines.append("")
     lines.append("### B. Dağıtılan Linux Çalışma Zamanı MPL-2.0 Bileşenleri (MPL-2.0 §3.2)")
     lines.append("")
-    lines.append(f"Linux `x86_64` `pathfinder` ikilisine statik bağlanan **{len(mpl_runtime)}** MPL-2.0 Rust paketi aşağıdadır. Pathfinder bu paketlerin hiçbirinde kaynak dosyası değişikliği yapmaz (`modifications: none`); her paketin tam kaynak arşivi aşağıdaki sabitlenmiş crates.io adreslerinden ve `pathfinder-0.1.0-corresponding-source.tar.gz` içindeki `mpl-crates/` dizininden erişilebilir.")
+    lines.append(f"Linux `x86_64` `pathfinder` ikilisine statik bağlanan **{len(mpl_runtime)}** MPL-2.0 Rust paketi aşağıdadır. Pathfinder bu paketlerin hiçbirinde kaynak dosyası değişikliği yapmaz (`modifications: none`); her paketin tam kaynak arşivi aşağıdaki sabitlenmiş crates.io adreslerinden ve `{SOURCE_ARCHIVE}` içindeki `mpl-crates/` dizininden erişilebilir.")
     lines.append(f"*(Not: `{len(mpl_build_cargo)}` derleme-zamanı proc-macro crate'i [`cssparser-macros`] ve `{len(mpl_build_npm)}` yalnızca geliştirme/derleme aracı npm paketi [`lightningcss*`] son ikiliye gömülmez.)*")
     lines.append("")
     lines.append("| Crate | Sürüm | Değişiklik | Kaynak Arşivi (crates.io) |")
@@ -1026,7 +1236,7 @@ def generate_markdown() -> str:
     lines.append("")
     lines.append("### C. Diğer Özel Bildirimler")
     lines.append("")
-    lines.append("- **SIL Open Font License 1.1** (`https://openfontlicense.org/`): " + ", ".join(f"`{r['name']}` ({r['version']})" for r in ofl_runtime) + " — IBM Corp. telif bildirimi ve tam OFL 1.1 metni `licenses/app/frontend/` içinde sunulur.")
+    lines.append("- **SIL Open Font License 1.1** (`https://openfontlicense.org/`): " + ", ".join(f"`{r['name']}` ({r['version']})" for r in ofl_runtime) + " — IBM Corp. telif bildirimi ve tam OFL 1.1 metni `licenses/app/frontend/` içinde sunulur. Carlito, Liberation, Pathfinder Narrow Sans ve STIX Two Math metinleri `licenses/app/fonts/` içindedir.")
     lines.append("- **Independent JPEG Group (IJG):** " + ", ".join(f"`{r['name']}` ({r['version']})" for r in ijg_runtime) + ' — *"This software is based in part on the work of the Independent JPEG Group."*' )
     lines.append("- **Unicode-3.0** (`https://www.unicode.org/license.txt`): `icu_*`, `unicode-normalization`, `yoke`, `zerovec` vb. (özgün metinler `licenses/app/notices/` içinde).")
     lines.append("")
@@ -1035,7 +1245,8 @@ def generate_markdown() -> str:
     lines.append("| Paket | Sürüm | SPDX İfadesi | Seçilen Lisans |")
     lines.append("|---|---|---|---|")
     for r in static_rust:
-        lines.append(f"| `{r['name']}` | `{r['version']}` | {r['license_expression']} | {r['chosen_license']} |")
+        note = f" (değiştirildi: `{r['modified']}`)" if r.get("modified") else ""
+        lines.append(f"| `{r['name']}`{note} | `{r['version']}` | {r['license_expression']} | {r['chosen_license']} |")
     lines.append("")
     lines.append(f"## 4. Yalnızca Derleme / Test / Diğer Hedef Bağımlılıkları ({len(cargo_build)} Cargo + {len(npm_build)} npm + {len(ff_build)} araç — Dağıtılmaz)")
     lines.append("")

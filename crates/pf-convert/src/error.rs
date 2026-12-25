@@ -43,6 +43,9 @@ pub enum ConvertError {
     /// Dijital imzalı PDF: küçültmek için yeniden yazmak imzayı geçersiz kılar.
     #[error("the PDF is digitally signed")]
     Signed,
+    /// Dinamik XFA formu: asıl form yalnızca Adobe Reader'ın çizdiği veridedir, sayfası kapaktan ibaret.
+    #[error("the PDF form only opens in Adobe Reader")]
+    AdobeForm,
     /// Gerekli yardımcı program (video için `pf-ffmpeg`) kurulu değil ya da çalışmıyor.
     #[error("a required component is not installed")]
     MissingComponent,
@@ -65,6 +68,18 @@ pub enum ConvertError {
     /// Kilitsiz kodlama yapılmaz; H.264 bileşeni eksikliğiyle karıştırılmaz.
     #[error("the graphics card queue could not be set up")]
     GpuLock,
+    /// PDF, sayfaları listelendikten sonra değişmiş: istenen sayfa numaraları artık başka sayfaları gösterir.
+    #[error("the PDF was changed after its pages were read")]
+    Changed,
+    /// E-kitap için seçilen kapak resmi açılamıyor (belge değil, resim).
+    #[error("the cover picture could not be opened")]
+    Cover,
+    /// Küçültülecek TIFF çok sayfalı: tek resme inerse öteki sayfalar kaybolurdu.
+    #[error("the file has more than one page")]
+    ManyPages,
+    /// Küçültülecek resim hareketli ve hareketi korunamıyor.
+    #[error("the picture is animated")]
+    Animated,
 }
 
 impl ConvertError {
@@ -89,12 +104,17 @@ impl ConvertError {
             ConvertError::AlreadySmall => "alreadySmall",
             ConvertError::CannotReach => "cannotReach",
             ConvertError::Signed => "signed",
+            ConvertError::AdobeForm => "adobeForm",
             ConvertError::MissingComponent => "missingComponent",
             ConvertError::NeedsH264 => "needsH264",
             ConvertError::H264Broken => "h264Broken",
             ConvertError::NeedsMediaPack => "needsMediaPack",
             ConvertError::GpuBusy => "gpuBusy",
             ConvertError::GpuLock => "gpuLock",
+            ConvertError::Changed => "changed",
+            ConvertError::Cover => "cover",
+            ConvertError::ManyPages => "manyPages",
+            ConvertError::Animated => "animated",
         }
     }
 

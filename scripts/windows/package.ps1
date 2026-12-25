@@ -27,7 +27,9 @@ New-Item -ItemType Directory -Force "$side\licenses\ffmpeg", $out | Out-Null
 Copy-Item "$Sidecars\pf-ffmpeg.exe", "$Sidecars\libmp3lame.dll" $side
 Copy-Item "$Sidecars\licenses\*", "$Sidecars\buildconf.txt" "$side\licenses\ffmpeg"
 Copy-Item LICENSE-MIT, LICENSE-APACHE $side
-Copy-Item scripts\windows\SOURCE-OFFER.txt $side
+$version = (Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json).version
+$offer = (Get-Content scripts\windows\SOURCE-OFFER.txt -Raw).Replace('{VERSION}', $version)
+[IO.File]::WriteAllText("$side\SOURCE-OFFER.txt", $offer)
 
 $env:PYTHONUTF8 = '1'
 $env:PF_LICENSE_TARGET = 'x86_64-pc-windows-msvc'
@@ -58,8 +60,8 @@ Invoke-Step 'uygulama ve kurulum programi' {
 Remove-Item Env:CL, Env:CARGO_ENCODED_RUSTFLAGS
 
 $release = Join-Path $env:CARGO_TARGET_DIR 'release'
-$version = (Get-Content src-tauri\tauri.conf.json -Raw | ConvertFrom-Json).version
-$setup = @(Get-ChildItem "$release\bundle\nsis\*-setup.exe")
+# Onceki surumlerin kurulum programi da burada kalir: yalniz bu surumunki alinir.
+$setup = @(Get-ChildItem "$release\bundle\nsis\*_${version}_*-setup.exe")
 if ($setup.Count -ne 1) { throw "kurulum programi sayisi: $($setup.Count)" }
 Copy-Item $setup[0].FullName "$out\Pathfinder-$version-windows-x64-setup.exe"
 

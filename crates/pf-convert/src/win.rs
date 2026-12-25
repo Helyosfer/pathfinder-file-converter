@@ -13,6 +13,7 @@ use std::path::Path;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
+use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW};
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
@@ -22,7 +23,7 @@ use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicProcessIdList,
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
     TerminateJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
 };
 use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows_sys::Win32::System::Threading::{
@@ -42,6 +43,11 @@ impl Job {
     /// Yeni nesne açar ve `child`'ı içine alır. Alt süreç kendi alt süreçlerini bundan sonra
     /// başlatmalıdır: onlar da kendiliğinden aynı nesneye girer.
     pub fn adopt(child: &Child) -> io::Result<Job> {
+        Self::adopt_limited(child, None)
+    }
+
+    /// `most`: nesnedeki her sürecin ayırabileceği en çok bellek (bayt). Aşan ayırma başarısız olur.
+    pub fn adopt_limited(child: &Child, most: Option<u64>) -> io::Result<Job> {
         // SAFETY: boş öznitelik ve ad geçerlidir; dönen tanıtıcı denetlenir ve sahiplenilir.
         let job = unsafe {
             let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
@@ -52,6 +58,10 @@ impl Job {
         };
         let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if let Some(most) = most {
+            info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+            info.ProcessMemoryLimit = usize::try_from(most).unwrap_or(usize::MAX);
+        }
         // SAFETY: yapı ve boyutu birbirini tutar, iki tanıtıcı da çağrı boyunca açıktır.
         let ok = unsafe {
             SetInformationJobObject(
@@ -175,6 +185,16 @@ pub(crate) fn file_id(path: &Path) -> Option<(u64, u64)> {
     Some((u64::from(i.dwVolumeSerialNumber), index))
 }
 
+/// Kullanıcının seçtiği bölge biçimi (Ayarlar → Saat ve dil → Dil ve bölge), ör. `tr-TR`.
+pub fn region() -> Option<String> {
+    let mut name = [0u16; 85]; // LOCALE_NAME_MAX_LENGTH
+                               // SAFETY: arabellek ve uzunluğu birbirini tutar.
+    let n = unsafe { GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32) };
+    // Dönen uzunluk sondaki sıfırı da sayar.
+    let n = usize::try_from(n).ok()?.checked_sub(1)?;
+    Some(String::from_utf16_lossy(&name[..n]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,6 +267,12 @@ mod tests {
         assert_ne!(file_id(&a), Some(id));
         assert!(file_id(d.path()).is_some());
         assert_eq!(file_id(&d.path().join("yok")), None);
+    }
+
+    #[test]
+    fn region_is_known() {
+        let r = region().unwrap();
+        assert!(r.len() >= 2 && !r.contains('\0'), "{r:?}");
     }
 
     #[test]

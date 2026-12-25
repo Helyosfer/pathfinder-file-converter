@@ -6,8 +6,9 @@
   },
   "drop": {
     "title": "Dosyaları buraya bırakın",
-    "subtitle": "Fotoğraflar (iPhone HEIC, AVIF ve JPEG XL dahil), resimler, SVG, PDF, video (MP4, MOV, MKV, WEBM, AVI) ve ses (MP3, WAV, FLAC, OGG, M4A, sesli mesajlar). Pathfinder dosyayı tanır ve neye dönüştürebileceğinizi önerir.",
+    "subtitle": "Fotoğraflar (iPhone HEIC, AVIF ve JPEG XL dahil), resimler, SVG, PDF, Word, Excel, PowerPoint ve OpenDocument belgeleri, video (MP4, MOV, MKV, WEBM, AVI) ve ses (MP3, WAV, FLAC, OGG, M4A, sesli mesajlar). Pathfinder dosyayı tanır ve neye dönüştürebileceğinizi önerir.",
     "choose": "Dosya seç",
+    "allFiles": "Bütün dosyalar",
     "overlay": "Eklemek için bırakın",
     "strip": "Başka dosya eklemek için pencerenin herhangi bir yerine bırakın"
   },
@@ -56,10 +57,51 @@
     "retry": "Tekrar dene",
     "reveal": "Klasörde göster",
     "again": "Baştan başla",
-    "remove": "Kaldır"
+    "remove": "Kaldır",
+    "notesHintMedia": "Bunlar sonuçta yok ya da değişti. Kaynak dosyanız olduğu gibi duruyor.",
+    "notes": "Farklı ya da eksik: {{list}}",
+    "notesTitle": "Farklı ya da eksik",
+    "notesHint": "Belgedeki bu şeyler sonuçta yok ya da farklı görünüyor. Kaynak dosyanız olduğu gibi duruyor.",
+    "note": {
+      "signature": "dijital imza",
+      "attachments": "ekli dosyalar",
+      "formScripts": "form hesaplamaları",
+      "conformance": "PDF/A gibi uygunluk işareti",
+      "tags": "erişilebilirlik etiketleri",
+      "damaged": "hasarlı olduğu için okunamayan bölümler",
+      "chart": "grafik",
+      "diagram": "SmartArt",
+      "shape": "bazı şekiller",
+      "textBox": "metin kutusu",
+      "nesting": "iç içe tablolar",
+      "columns": "farklı genişlikteki sütunlar",
+      "floatingImage": "resim yeri",
+      "unsupportedImage": "açılamayan resim",
+      "externalImage": "internetteki resim",
+      "equation": "denklem biçimi",
+      "embeddedObject": "gömülü nesne",
+      "hiddenContent": "gizli içerik",
+      "trackedChanges": "silinmiş yazı",
+      "comments": "yorumlar",
+      "fontSubstituted": "yazı tipi",
+      "conditionalFormatting": "bazı koşullu biçimler",
+      "formulaWithoutValue": "hesaplanmamış formül",
+      "sheetImage": "tablo resmi",
+      "missingLetters": "yazılamayan harfler",
+      "speakerNotes": "konuşmacı notları",
+      "slides": "okunamayan slaytlar",
+      "media": "video ve ses",
+      "animation": "hareket (yalnız ilk kare alındı)",
+      "subtitles": "altyazı",
+      "otherAudio": "öteki ses parçaları",
+      "coverArt": "kapak resmi",
+      "laterParts": "kaydın sonraki bölümleri",
+      "afterThirtySeconds": "30. saniyeden sonrası"
+    }
   },
   "bulk": {
     "all": "{{count}} dosyanın hepsini:",
+    "short": "Hepsini:",
     "group": "{{kind}}: hepsini dönüştür"
   },
   "batch": {
@@ -89,8 +131,11 @@
     "method": {
       "lossless": "Kayıpsız",
       "lossy": "Kalite düşürülerek",
-      "resized": "Boyutları küçültülerek"
+      "resized": "Boyutları küçültülerek",
+      "frames": "Kare sayısı azaltılarak",
+      "framesResized": "Boyutu ve kare sayısı azaltılarak"
     },
+    "gifNote": "Hareketli GIF hareketli kalır: renkleri, kareleri ve boyutu azaltılır. Hareketsiz GIF, JPG olarak kaydedilir.",
     "pdfNote": "Yalnızca sayfa resimleri sıkıştırılır; metin, bağlantılar, yer imleri ve form alanları olduğu gibi kalır.",
     "cannotReachPdf": "Bu PDF okunabilirliği bozulmadan {{limit}} altına sığmıyor",
     "signed": "Bu PDF dijital imzalı: küçültmek imzayı geçersiz kılar.",
@@ -99,6 +144,58 @@
       "lossy": "Sayfa resimleri sıkıştırılarak",
       "resized": "Sayfa resimlerinin çözünürlüğü düşürülerek"
     }
+  },
+  "pages": {
+    "button": "Sayfalar",
+    "buttonHint": "Sayfaları sırala, döndür, sil ya da ayır",
+    "merge": "Birleştir",
+    "mergeHint": "Bekleyen {{count}} PDF'i tek dosyada birleştir",
+    "title": "PDF sayfaları",
+    "close": "Kapat",
+    "add": "PDF ekle",
+    "drop": "Eklemek için PDF'i bırakın",
+    "notPdf": "Buraya yalnızca PDF eklenebilir. Öteki dosyalar eklenmedi.",
+    "loading": "Sayfalar okunuyor…",
+    "empty": "Hiç sayfa kalmadı. Son adımı geri alın ya da başka bir PDF ekleyin.",
+    "failed": "{{name}} açılamadı. {{reason}}",
+    "locked": "Dosyada parola ya da kullanım kısıtlaması var.",
+    "changed": "Bu arada değişmiş: {{names}}. Sayfaları yeniden okundu, önceki düzenlemeniz kalmadı.",
+    "signed": "Dijital imza kaydedilen PDF'te geçerli olmaz: {{names}}. Kaynak dosyanız değişmez.",
+    "files": "Dosyalar",
+    "pickFile": "{{name}}: bütün sayfalarını seç",
+    "grid": "Sayfalar",
+    "count_one": "{{count}} sayfa",
+    "count_other": "{{count}} sayfa",
+    "item": "{{n}} / {{total}}: {{name}}, {{page}}. sayfa",
+    "turned": "{{deg}}° döndürüldü",
+    "noPreview": "Önizleme yok, sayfa yine de kaydedilir",
+    "tools": "Sayfa işlemleri",
+    "turnLeft": "Sola döndür",
+    "turnRight": "Sağa döndür",
+    "remove": "Sil",
+    "undo": "Geri al",
+    "redo": "Yinele",
+    "hint": "Tıklayıp seçin, sürükleyip taşıyın",
+    "keys": "Klavye: oklar sayfalar arasında gezer, Shift+ok seçimi genişletir, Alt+ok seçimi bozmadan gezer, Boşluk sayfayı seçer ya da bırakır, Ctrl+ok seçili sayfaları taşır, R döndürür, Delete siler.",
+    "selected_one": "{{count}} sayfa seçili",
+    "selected_other": "{{count}} sayfa seçili",
+    "selectAll": "Tümünü seç",
+    "selectNone": "Seçimi kaldır",
+    "said": {
+      "turned_one": "{{count}} sayfa döndürüldü",
+      "turned_other": "{{count}} sayfa döndürüldü",
+      "removed_one": "{{count}} sayfa silindi",
+      "removed_other": "{{count}} sayfa silindi",
+      "moved": "{{n}}. sıraya taşındı"
+    },
+    "saveEach": "Her sayfayı ayrı kaydet",
+    "extract": "Seçilenleri ayır ({{count}})",
+    "saveOne": "Tek PDF kaydet",
+    "savingHead": "Kaydediliyor",
+    "saving": "Kaydediliyor… %{{pct}}",
+    "merged": "{{count}} PDF birleştirildi: {{name}}",
+    "oneFailed": "Birleştirilen PDF'lerden biri okunamadı. {{reason}}",
+    "notesHint": "Bunlar kaydedilen PDF'te yok ya da değişti. Kaynak dosyanız olduğu gibi duruyor."
   },
   "profile": {
     "label": "Profil",
@@ -159,8 +256,8 @@
       "jobsHint": "Bu bilgisayarda en çok {{count}}",
       "seconds": "Küçültme arama süresi (saniye)",
       "secondsHint": "Uzun arama, boyut sınırı içinde biraz daha iyi kalite bulur.",
-      "keepMetadata": "Konum ve cihaz bilgilerini koru",
-      "keepMetadataHint": "Kapalıyken Pathfinder fotoğraf, video, ses (kapak resmi dahil) ve küçültülen PDF dosyalarındaki konum, cihaz, tarih ve diğer etiketleri çıktıya aktarmaz; kaynak dosyanız değişmez. Açarsanız bu bilgiler çıktıya taşınır; paylaştığınız dosyalar nerede, ne zaman ve kim tarafından hazırlandığını gösterebilir."
+      "keepMetadata": "Konum ve cihaz bilgilerini çıktıya aktar",
+      "keepMetadataHint": "Kapalıyken Pathfinder fotoğraf, video, ses (kapak resmi dahil) ve küçültülen ya da sayfaları düzenlenen PDF dosyalarındaki konum, cihaz, tarih, yazar ve diğer etiketleri çıktıya aktarmaz; kaynak dosyanız değişmez. Açarsanız bu bilgiler çıktıya taşınır; paylaştığınız dosyalar nerede, ne zaman ve kim tarafından hazırlandığını gösterebilir."
     },
     "profiles": {
       "title": "Profiller",
@@ -169,7 +266,7 @@
       "empty": "Henüz profil yok.",
       "name": "Profil adı",
       "delete": "{{name}} profilini sil",
-      "noTarget": "Dönüştürme",
+      "noTarget": "Dönüştürülmesin",
       "maxSize": "Boyut sınırı (resim ve PDF)",
       "noLimit": "Sınır yok",
       "badSize": "MB olarak bir boyut yazın; örneğin 2 ya da 1,5.",
@@ -187,6 +284,15 @@
       "feedback": "Geri bildirim / hata bildir",
       "licenses": "Üçüncü taraf lisansları",
       "openh264License": "OpenH264 (Cisco) lisansı"
+    },
+    "look": {
+      "title": "Arayüz",
+      "folder": "Klasör",
+      "dial": "Kadran",
+      "plain": "Sade",
+      "folderHint": "Her dosya türü kendi renginde bir klasörde durur.",
+      "dialHint": "Gösterge paneli gibi: renkli cam kartlar ve çentikler.",
+      "plainHint": "Gri tonlar, çok az renk."
     }
   },
   "firstRun": {
@@ -288,6 +394,60 @@
       "internal": "Bir şeyler ters gitti. Lütfen yeniden deneyin."
     }
   },
+  "ebook": {
+    "title": "E-kitap ayarları",
+    "open": "E-kitap ayarları: ad, yazar, kapak, bölümler",
+    "chosen": "E-kitap ayarları seçildi. EPUB düğmesi de bunları kullanır.",
+    "name": "Kitabın adı",
+    "author": "Yazar",
+    "authorHint": "Adınız ya da takma adınız",
+    "authorFrom": "belgeden alındı",
+    "language": "Kitabın dili",
+    "unknown": "Belirtilmemiş",
+    "chapters": "Bölümler",
+    "reading": "Belge okunuyor…",
+    "count_one": "{{count}} bölüm",
+    "count_other": "{{count}} bölüm",
+    "more": "ve {{count}} bölüm daha",
+    "none": "yok",
+    "better": "“{{name}}” seçeneği {{count}} bölüm buluyor.",
+    "file": "{{name}} olarak kaydedilir",
+    "notesHint": "Belgedeki bu şeyler kitapta yok ya da farklı görünüyor. Belgeniz olduğu gibi duruyor.",
+    "cancel": "Vazgeç",
+    "create": "E-kitap oluştur",
+    "cover": {
+      "label": "Kapak",
+      "choose": "Kapak resmi seç",
+      "change": "Değiştir",
+      "remove": "Kaldır",
+      "none": "Seçmezseniz telefonda düz bir kapak görünür.",
+      "own": "Belgenin başındaki resim kapak olur.",
+      "both": "Belgenin başındaki resim de kitapta kalır.",
+      "small": "Bu resim küçük ({{width}}\u00a0×\u00a0{{height}}), telefonda bulanık görünebilir.",
+      "wide": "Bu resim yatay. Dik bir resim kapakta daha iyi görünür.",
+      "reading": "Resim açılıyor…",
+      "failed": "Bu resim açılamadı. Başka bir resim seçin.",
+      "drop": "Kapak yapmak için bırakın."
+    },
+    "layout": {
+      "auto": "Otomatik",
+      "topHeading": "Ana başlıklar",
+      "everyHeading": "Bütün başlıklar",
+      "pageBreaks": "Sayfa sonları",
+      "single": "Tek parça"
+    },
+    "hint": {
+      "auto": "Başlıkları ya da “Bölüm\u00a01” gibi satırları bulur.",
+      "topHeading": "Yalnız en üst düzey başlıklar yeni sayfadan başlar.",
+      "everyHeading": "Alt başlıklar ve “Bölüm\u00a01” gibi satırlar da bölüm olur.",
+      "pageBreaks": "Word'de yeni sayfaya geçtiğiniz her yerden yeni bölüm başlar.",
+      "single": "Kitap bölümlere ayrılmaz, baştan sona tek parça akar."
+    },
+    "empty": {
+      "headings": "Bölüm adı bulunamadı, kitap tek parça olur. Bölüm adlarını Word'de “Başlık\u00a01” yapabilir ya da “Bölüm\u00a01” gibi yazabilirsiniz.",
+      "pageBreaks": "Belgede elle konmuş sayfa sonu yok, kitap tek parça olur."
+    }
+  },
   "errors": {
     "unknown": "Pathfinder bu dosya türünü tanımıyor.",
     "notYet": "{{label}} dosyaları henüz dönüştürülemiyor.",
@@ -300,8 +460,9 @@
     "unsupported": "Bu dönüşüm desteklenmiyor.",
     "read": "Dosya okunamadı.",
     "decode": "Dosya bozuk ya da desteklenmeyen bir türde.",
-    "encrypted": "PDF parola korumalı.",
-    "tooLarge": "Resim bu biçim için çok büyük.",
+    "encrypted": "Dosya parola korumalı.",
+    "adobeForm": "Bu form yalnızca Adobe Reader'da açılır; içinde düzenlenebilecek sayfa yok.",
+    "tooLarge": "Dosya bu biçim için çok büyük.",
     "highBitDepth": "Bu HEIC dönüştürülemeyen bir renk derinliği kullanıyor.",
     "hdr": "Bu dosya dönüştürülemeyen bir HDR biçiminde (ör. Dolby Vision profil 5).",
     "noAudio": "Bu dosyada ses yok.",
@@ -312,6 +473,7 @@
     "write": "Sonuç kaydedilemedi.",
     "timeout": "Dönüşüm yanıt vermeyi kesti ve durduruldu. Dosya bozuk olabilir.",
     "crashed": "Dönüşüm yarıda kesildi. Dosya bozuk olabilir.",
+    "memory": "Bu iş için bilgisayarın belleği yetmedi. Dosya çok büyük ya da bozuk olabilir.",
     "busy": "Bu dosya zaten dönüştürülüyor.",
     "internal": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
     "alreadySmall": "Dosya zaten bu boyutun altında.",
@@ -322,6 +484,10 @@
     "needsMediaPack": "Windows ile gelen video kodlayıcısı bulunamadı. Windows Ayarları'nda İsteğe bağlı özellikler bölümünden Medya Özellik Paketi'ni kurun.",
     "gpuBusy": "Ekran kartını ilerlemeyen başka bir iş tutuyor. Daha sonra yeniden deneyin.",
     "gpuLock": "Oturumun geçici klasörüne yazılamadığı için ekran kartı sırası kurulamadı. Oturumu kapatıp açın ve yeniden deneyin.",
-    "noVideo": "Bu dosyada görüntü yok; GIF yapılamaz."
+    "noVideo": "Bu dosyada görüntü yok; GIF yapılamaz.",
+    "cover": "Kapak resmi açılamadı. E-kitap ayarlarından başka bir resim seçin.",
+    "changed": "PDF, sayfaları açıldıktan sonra değişti. Sayfaları yeniden açın.",
+    "manyPages": "Bu dosyada birden çok sayfa var. Önce PDF'e çevirin, sonra PDF'i küçültün.",
+    "animated": "Bu resim hareketli. Küçültmek hareketi yok edeceği için hiçbir şey kaydedilmedi."
   }
 }

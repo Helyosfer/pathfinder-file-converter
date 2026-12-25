@@ -6,8 +6,9 @@
   },
   "drop": {
     "title": "Drop files here",
-    "subtitle": "Photos (including iPhone HEIC, AVIF and JPEG XL), images, SVG, PDF, video (MP4, MOV, MKV, WEBM, AVI) and audio (MP3, WAV, FLAC, OGG, M4A, voice messages). Pathfinder recognises the file and suggests what to convert it to.",
+    "subtitle": "Photos (including iPhone HEIC, AVIF and JPEG XL), images, SVG, PDF, Word, Excel, PowerPoint and OpenDocument files, video (MP4, MOV, MKV, WEBM, AVI) and audio (MP3, WAV, FLAC, OGG, M4A, voice messages). Pathfinder recognises the file and suggests what to convert it to.",
     "choose": "Choose files",
+    "allFiles": "All files",
     "overlay": "Drop to add",
     "strip": "Drop more files anywhere in this window"
   },
@@ -56,10 +57,51 @@
     "retry": "Try again",
     "reveal": "Show in folder",
     "again": "Start over",
-    "remove": "Remove"
+    "remove": "Remove",
+    "notesHintMedia": "These are missing from the result or have changed. Your original file is untouched.",
+    "notes": "Different or missing: {{list}}",
+    "notesTitle": "Different or missing",
+    "notesHint": "These parts of the document are missing from the result or look different. Your original file is untouched.",
+    "note": {
+      "signature": "digital signature",
+      "attachments": "attached files",
+      "formScripts": "form calculations",
+      "conformance": "PDF/A or similar conformance mark",
+      "tags": "accessibility tags",
+      "damaged": "damaged parts that could not be read",
+      "chart": "charts",
+      "diagram": "SmartArt",
+      "shape": "some shapes",
+      "textBox": "text boxes",
+      "nesting": "tables inside tables",
+      "columns": "columns of different widths",
+      "floatingImage": "picture position",
+      "unsupportedImage": "unreadable pictures",
+      "externalImage": "online pictures",
+      "equation": "equation layout",
+      "embeddedObject": "embedded objects",
+      "hiddenContent": "hidden content",
+      "trackedChanges": "deleted text",
+      "comments": "comments",
+      "fontSubstituted": "fonts",
+      "conditionalFormatting": "some conditional formatting",
+      "formulaWithoutValue": "uncalculated formulas",
+      "sheetImage": "sheet pictures",
+      "missingLetters": "unsupported letters",
+      "speakerNotes": "speaker notes",
+      "slides": "unreadable slides",
+      "media": "videos and sounds",
+      "animation": "animation (only the first frame was used)",
+      "subtitles": "subtitles",
+      "otherAudio": "other sound tracks",
+      "coverArt": "cover picture",
+      "laterParts": "later parts of the recording",
+      "afterThirtySeconds": "everything after 30 seconds"
+    }
   },
   "bulk": {
     "all": "All {{count}} to",
+    "short": "All to",
     "group": "{{kind}}: convert all to"
   },
   "batch": {
@@ -89,8 +131,11 @@
     "method": {
       "lossless": "Lossless",
       "lossy": "Lower quality",
-      "resized": "Smaller dimensions"
+      "resized": "Smaller dimensions",
+      "frames": "Fewer frames",
+      "framesResized": "Smaller, with fewer frames"
     },
+    "gifNote": "An animated GIF stays an animated GIF, with fewer colours, frames and pixels. A still one is saved as JPG.",
     "pdfNote": "Only the page images are compressed; text, links, bookmarks and form fields stay as they are.",
     "cannotReachPdf": "This PDF won't fit under {{limit}} without losing readability",
     "signed": "This PDF is digitally signed: compressing it would invalidate the signature.",
@@ -99,6 +144,58 @@
       "lossy": "Page images compressed",
       "resized": "Page image resolution lowered"
     }
+  },
+  "pages": {
+    "button": "Pages",
+    "buttonHint": "Reorder, rotate, delete or extract pages",
+    "merge": "Merge",
+    "mergeHint": "Merge the {{count}} waiting PDFs into one file",
+    "title": "PDF pages",
+    "close": "Close",
+    "add": "Add PDF",
+    "drop": "Drop a PDF to add it",
+    "notPdf": "Only PDFs can be added here. The other files were left out.",
+    "loading": "Reading pages…",
+    "empty": "No pages left. Undo the last step or add another PDF.",
+    "failed": "{{name}} could not be opened. {{reason}}",
+    "locked": "The file has a password or usage restrictions.",
+    "changed": "Changed in the meantime: {{names}}. The pages were read again, so your earlier edits are gone.",
+    "signed": "The digital signature won't be valid in the saved PDF: {{names}}. Your original file stays as it is.",
+    "files": "Files",
+    "pickFile": "{{name}}: select all its pages",
+    "grid": "Pages",
+    "count_one": "{{count}} page",
+    "count_other": "{{count}} pages",
+    "item": "{{n}} of {{total}}: {{name}}, page {{page}}",
+    "turned": "rotated {{deg}}°",
+    "noPreview": "No preview, the page is saved all the same",
+    "tools": "Page tools",
+    "turnLeft": "Rotate left",
+    "turnRight": "Rotate right",
+    "remove": "Delete",
+    "undo": "Undo",
+    "redo": "Redo",
+    "hint": "Click to select, drag to move",
+    "keys": "Keyboard: arrows move between pages, Shift+arrows extend the selection, Alt+arrows move without changing it, Space selects or deselects a page, Ctrl+arrows move the selected pages, R rotates, Delete deletes.",
+    "selected_one": "{{count}} page selected",
+    "selected_other": "{{count}} pages selected",
+    "selectAll": "Select all",
+    "selectNone": "Clear selection",
+    "said": {
+      "turned_one": "{{count}} page rotated",
+      "turned_other": "{{count}} pages rotated",
+      "removed_one": "{{count}} page deleted",
+      "removed_other": "{{count}} pages deleted",
+      "moved": "Moved to position {{n}}"
+    },
+    "saveEach": "One PDF per page",
+    "extract": "Extract selected ({{count}})",
+    "saveOne": "Save as one PDF",
+    "savingHead": "Saving",
+    "saving": "Saving… {{pct}}%",
+    "merged": "{{count}} PDFs merged: {{name}}",
+    "oneFailed": "One of the merged PDFs could not be read. {{reason}}",
+    "notesHint": "These are missing from the saved PDF or have changed. Your original file is untouched."
   },
   "profile": {
     "label": "Profile",
@@ -160,7 +257,7 @@
       "seconds": "Compression search time (seconds)",
       "secondsHint": "Longer searches find slightly better quality within the size limit.",
       "keepMetadata": "Keep location and device info",
-      "keepMetadataHint": "When off, Pathfinder leaves location, device, dates and other tags out of converted photos, videos, audio (including cover art) and compressed PDFs; your source files are not changed. When on, they are copied to the output, so files you share may show where and when they were made and by whom."
+      "keepMetadataHint": "When off, Pathfinder leaves location, device, dates, author and other tags out of converted photos, videos and audio (including cover art) and PDFs that are compressed or saved from the page editor; your source files are not changed. When on, they are copied to the output, so files you share may show where and when they were made and by whom."
     },
     "profiles": {
       "title": "Profiles",
@@ -187,6 +284,15 @@
       "feedback": "Send feedback / report bug",
       "licenses": "Third-party licenses",
       "openh264License": "OpenH264 (Cisco) license"
+    },
+    "look": {
+      "title": "Appearance",
+      "folder": "Folders",
+      "dial": "Dial",
+      "plain": "Plain",
+      "folderHint": "Coloured folders, one colour for each file type.",
+      "dialHint": "Tinted glass and tick marks, like an instrument panel.",
+      "plainHint": "Neutral greys with very little colour."
     }
   },
   "firstRun": {
@@ -288,6 +394,60 @@
       "internal": "Something went wrong. Please try again."
     }
   },
+  "ebook": {
+    "title": "E-book settings",
+    "open": "E-book settings: title, author, cover, chapters",
+    "chosen": "E-book settings chosen. The EPUB button uses them too.",
+    "name": "Book title",
+    "author": "Author",
+    "authorHint": "Your name or pen name",
+    "authorFrom": "taken from the document",
+    "language": "Book language",
+    "unknown": "Not set",
+    "chapters": "Chapters",
+    "reading": "Reading the document…",
+    "count_one": "{{count}} chapter",
+    "count_other": "{{count}} chapters",
+    "more": "and {{count}} more",
+    "none": "none",
+    "better": "“{{name}}” finds {{count}} chapters.",
+    "file": "Will be saved as {{name}}",
+    "notesHint": "These parts of the document are missing from the book or look different. Your document itself is untouched.",
+    "cancel": "Cancel",
+    "create": "Create e-book",
+    "cover": {
+      "label": "Cover",
+      "choose": "Choose a cover",
+      "change": "Change",
+      "remove": "Remove",
+      "none": "Without one, your phone shows a plain cover.",
+      "own": "The first picture in the document becomes the cover.",
+      "both": "The first picture in the document stays in the book too.",
+      "small": "This picture is small ({{width}}\u00a0×\u00a0{{height}}) and may look blurry on a phone.",
+      "wide": "This picture is wide. A tall one looks better as a cover.",
+      "reading": "Opening the picture…",
+      "failed": "This picture couldn't be opened. Choose another one.",
+      "drop": "Drop to use it as the cover."
+    },
+    "layout": {
+      "auto": "Automatic",
+      "topHeading": "Main headings",
+      "everyHeading": "All headings",
+      "pageBreaks": "Page breaks",
+      "single": "One piece"
+    },
+    "hint": {
+      "auto": "Finds headings, or lines like “Chapter\u00a01”.",
+      "topHeading": "Only top-level headings start on a new page.",
+      "everyHeading": "Subheadings and lines like “Chapter\u00a01” become chapters too.",
+      "pageBreaks": "A new chapter starts wherever you went to a new page in Word.",
+      "single": "The book isn't split into chapters; it runs as one piece."
+    },
+    "empty": {
+      "headings": "No chapter titles found, so the book will be one piece. You can style chapter titles as “Heading\u00a01” in Word, or write them like “Chapter\u00a01”.",
+      "pageBreaks": "The document has no page breaks added by hand, so the book will be one piece."
+    }
+  },
   "errors": {
     "unknown": "Pathfinder doesn't recognise this file type.",
     "notYet": "{{label}} files can't be converted yet.",
@@ -300,8 +460,9 @@
     "unsupported": "This conversion isn't supported.",
     "read": "The file could not be read.",
     "decode": "The file is damaged or uses an unsupported variant.",
-    "encrypted": "The PDF is password protected.",
-    "tooLarge": "The image is too large for this format.",
+    "encrypted": "The file is password protected.",
+    "adobeForm": "This form only opens in Adobe Reader; it has no pages to edit.",
+    "tooLarge": "The file is too large for this format.",
     "highBitDepth": "This HEIC uses a colour depth that can't be converted.",
     "hdr": "This file uses an HDR format that can't be converted (for example Dolby Vision profile 5).",
     "noAudio": "This file contains no audio.",
@@ -312,6 +473,7 @@
     "write": "The result could not be saved.",
     "timeout": "The conversion stopped responding and was stopped. The file may be damaged.",
     "crashed": "The conversion was interrupted. The file may be damaged.",
+    "memory": "This job needs more memory than this computer has. The file may be very large or damaged.",
     "busy": "This file is already being converted.",
     "internal": "Something went wrong. Please try again.",
     "alreadySmall": "The file is already under this size.",
@@ -322,6 +484,10 @@
     "needsMediaPack": "The video encoder that comes with Windows is missing. Install the Media Feature Pack from Windows Settings, under Optional features.",
     "gpuBusy": "The GPU is held by another job that isn't making progress. Try again later.",
     "gpuLock": "The GPU queue couldn't be set up because the session's temporary folder isn't writable. Sign out, sign back in and try again.",
-    "noVideo": "This file has no picture, so it can't become a GIF."
+    "noVideo": "This file has no picture, so it can't become a GIF.",
+    "cover": "The cover picture couldn't be opened. Choose another one in the e-book settings.",
+    "changed": "The PDF was changed after its pages were opened. Open the pages again.",
+    "manyPages": "This file has more than one page. Convert it to PDF first, then compress the PDF.",
+    "animated": "This picture is animated. Compressing it would lose the animation, so nothing was saved."
   }
 }

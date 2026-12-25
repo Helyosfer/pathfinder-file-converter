@@ -41,6 +41,8 @@ python3 scripts/gen-licenses.py --collect-notices "$notice_tmp"
 test -s "$notice_tmp/app/INDEX.md"
 ls "$notice_tmp"/app/frontend/react-*-LICENSE >/dev/null
 ls "$notice_tmp"/app/frontend/fontsource__ibm-plex-sans-*-LICENSE >/dev/null
+ls "$notice_tmp"/app/data/docx4j-*-NOTICE.txt "$notice_tmp"/app/data/apache-poi-*-NOTICE.txt >/dev/null
+grep -q '^| `typst-layout` (modified by Pathfinder) ' "$notice_tmp/app/INDEX.md"
 test -s "$notice_tmp/inventory.json"
 python3 scripts/verify-linux-packages.py --test-notices "$notice_tmp"
 test -s "$notice_tmp/appimage/type2-runtime-20251108-LICENSE.txt"
@@ -73,6 +75,8 @@ python3 scripts/test-video-worker.py --self-test
 # Ekransız arayüz testi yalnızca özel depoda.
 if [ -f scripts/test-ui-broadway.py ]; then python3 -I scripts/test-ui-broadway.py --self-test; fi
 python3 -I scripts/check-public-tree.py --self-test
+# Kamuya aktarım listesi yalnızca özel depoda.
+if [ -f scripts/export-public.py ]; then python3 -I scripts/export-public.py --check; fi
 python3 -I scripts/check-workflows.py --self-test
 python3 -I scripts/check-workflows.py
 python3 -I scripts/gen-sbom.py --self-test

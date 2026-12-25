@@ -536,6 +536,19 @@ pub fn sweep(dir: &Path) -> Sweep {
 mod tests {
     use super::*;
 
+    /// Kilidi az önce bırakılan defteri temizler. Başka bir sınamanın o sırada başlattığı alt süreç
+    /// kilidin kopyasını `exec`e kadar tutar; o an defter hâlâ kullanılıyor görünür.
+    fn sweep_released(dir: &Path) -> Sweep {
+        for _ in 0..500 {
+            let s = sweep(dir);
+            if s.live == 0 {
+                return s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        sweep(dir)
+    }
+
     fn journal(dir: &Path, pid: u32, started: u64, lines: &[String]) -> PathBuf {
         let p = dir.join(format!("{pid}-1.{EXT}"));
         let mut s = format!("{HEADER}\t{pid}\t{started}\n");
@@ -701,7 +714,7 @@ mod tests {
         assert!(tmp.exists() && live.exists() && dead.exists());
         // Sahibi bitince (kilit düşünce) temizlenir.
         drop(holder);
-        let s = sweep(data.path());
+        let s = sweep_released(data.path());
         assert_eq!(s.removed, std::slice::from_ref(&tmp));
         assert_eq!(s.journals, 2);
     }
@@ -839,7 +852,7 @@ mod tests {
         assert_eq!(s.journals, 0);
         assert_eq!(fs::read(&user).unwrap(), b"kullanici");
         // Yeniden denemede silinir.
-        let s = sweep(j.path());
+        let s = sweep_released(j.path());
         assert!(!tmp.exists() && !k.exists(), "{s:?}");
         assert_eq!(fs::read(&user).unwrap(), b"kullanici");
     }

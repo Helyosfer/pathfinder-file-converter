@@ -1,0 +1,516 @@
+# Office yazı tiplerinin satır ölçüleri: ad|çıkıntı|iniş|satır arası (em'in on binde biri); D = Doğu Asya yazı tipi.
+# DengXian D sayılmaz: Word'ün Çince varsayılan sayfası (10,5 punto, 15,6 puntoluk ızgara) tek satır aralıklıdır.
+# Yalnız sayılardır, yazı tipi dosyalarından okunmuştur (usWin; USE_TYPO_METRICS olanlarda typo ölçüleri).
+# Kaynak: docx4j 17.3, docx4j-core/.../fonts/word-line-metrics.properties (Apache-2.0, https://github.com/plutext/docx4j).
+abhaya libre|8600|3480|0
+agency fb|9224|2002|615
+aharoni|7349|2529|0
+algerian|8882|2236|2080
+aller light|9360|2500|260
+aller|9360|2490|260
+amasis mt pro black|9610|2390|0
+amasis mt pro medium|9610|2390|0
+amasis mt pro|9610|2390|0
+amienne|6940|2840|160
+angsana new|9409|4099|0
+aptos display|9390|2817|0
+aptos light|9390|2817|0
+aptos narrow|9390|2817|0
+aptos|9390|2817|0
+archivo narrow|10350|3120|0
+arial black|11006|3096|0
+arial narrow|9219|2104|151
+arial nova cond|9819|2275|0
+arial nova light|9819|2275|0
+arial nova|9819|2275|0
+arial rounded mt bold|9463|2109|0
+arial unicode ms|10688|2710|0|D
+arial|9053|2119|327
+arnprior|11080|2620|320
+avenir next lt pro light|9629|2500|0
+avenir next lt pro|9629|2500|0
+bahnschrift|9941|2061|0
+barlow|10000|2000|0
+barts and the london logo|9512|488|0
+baskerville old face|8813|2593|0
+batangche|8584|1416|0|D
+batang|8584|1416|0|D
+bauhaus 93|8989|2329|3286
+baveuse|9670|2390|0
+bell mt|8379|2666|73
+bella donna|8640|3220|210
+bembo|8965|2329|0
+berlin sans fb demi|9180|2046|63
+berlin sans fb|8921|2031|39
+bernard mt condensed|9697|2178|0
+berylium|9410|2940|90
+bierstadt|7422|2598|2002
+biondi|9750|2260|0
+blackadder itc|8965|3862|0
+blue highway condensed|7030|2030|0
+blue highway d type|9890|2300|0
+blue highway linocut|7470|2050|90
+blue highway|7030|1870|0
+bodoni mt black|9170|2510|0
+bodoni mt condensed|9170|2598|0
+bodoni mt poster compressed|9316|2158|0
+bodoni mt|9170|2822|0
+book antiqua|9604|2822|0
+bookman old style|8940|2310|488
+bookshelf symbol 7|8594|1406|0
+boopee|8630|3620|190
+bradley hand itc|8491|3979|0
+britannic bold|8960|2119|0
+broadway|9126|2197|0
+brush script mt|8887|3379|0
+burnstown dam|8220|2180|0
+buxton sketch|8501|3848|0
+byington|9710|2940|0
+calibri light|9521|2686|0
+calibri|9521|2686|0
+californian fb|8804|2554|0
+calisto mt|9248|2295|0
+cambria math|7778|2222|1724
+cambria|9502|2222|0
+candara light|9521|2686|0
+candara|9521|2686|0
+carbon block|7740|1980|280
+carlito|9521|2686|0
+castellar|9272|2788|0
+catholicschoolgirls intl bb|9730|5640|160
+catriel|8970|2100|260
+cavolini|9910|2950|0
+centaur|8491|2808|103
+century gothic|9712|2202|347
+century schoolbook|9858|2158|5
+century|9858|2158|5
+chiller|8486|3052|0
+colonna mt|7129|3442|0
+comic sans ms|11021|2915|0
+consolas|9199|2510|0
+constantia|9521|2686|0
+cooper black|9180|2290|0
+copperplate gothic bold|8853|2275|0
+copperplate gothic light|8721|2065|205
+corbel light|9521|2686|0
+corbel|9521|2686|0
+cordia new|8979|4883|0
+courier new|8325|3003|0
+credit valley|7880|1870|0
+curlz mt|10269|2998|0
+dante|9131|3008|0
+dejavu sans|9282|2358|0
+dengxian light|8101|2319|0|D
+dengxian|9609|2529|0
+dokchampa|9761|2710|977
+dotumche|8584|1416|0|D
+dotum|8584|1416|0|D
+dubai light|11290|5590|0
+dubai medium|11290|5590|0
+dubai|11290|5590|0
+earwig factory|7960|2420|210
+ebrima|10791|2510|278
+edwardian script itc|8506|3281|0
+elephant|9830|3060|0
+engravers mt|9375|2271|0
+eras bold itc|9077|2378|122
+eras demi itc|8989|2383|117
+eras light itc|8838|2422|78
+eras medium itc|8911|2402|98
+euclid extra|11540|5190|0
+euclid fraktur|10080|5080|0
+euclid math one|11190|5080|0
+euclid math two|12640|7240|0
+euclid symbol|12060|5080|0
+euclid|11540|5080|0
+euphorigenic s|8250|2480|220
+felix titling|9282|2412|0
+fences|8420|1980|20
+fira sans|9350|2650|0
+footlight mt light|8311|2246|0
+forte|8799|2139|2642
+franklin gothic book|9165|2173|0
+franklin gothic demi cond|9165|2173|0
+franklin gothic demi|9165|2173|0
+franklin gothic heavy|9165|2173|0
+franklin gothic medium cond|9165|2173|0
+franklin gothic medium|9165|2173|0
+free 3 of 9 extended|7520|0|0
+free 3 of 9|7520|0|0
+freestyle script|8506|3271|0
+french script mt|8345|3052|0
+gabriola|6836|3164|7000
+gadugi|10791|2510|0
+garamond|8618|2632|0
+gautami|9238|8125|0
+geeznewa|8970|1780|220
+georgia pro cond black|9170|2192|0
+georgia pro cond light|9170|2192|0
+georgia pro light|7563|2168|0
+georgia pro semibold|7563|2168|0
+georgia pro|7563|2168|0
+georgia|9170|2192|0
+gigi|9707|4111|0
+gill sans mt condensed|9341|2700|0
+gill sans mt ext condensed bold|9985|1987|0
+gill sans mt|9292|2305|0
+gill sans nova|10029|2988|0
+gill sans ultra bold condensed|9941|2510|0
+gill sans ultra bold|9941|2520|0
+gloucester mt extra condensed|9453|2178|0
+goudy old style|8750|2373|879
+goudy stout|10190|3491|0
+grad|7730|2270|10480
+grandview display|9941|2061|0
+grandview|9941|2061|0
+gulimche|8584|1416|0|D
+gulim|8584|1416|0|D
+gungsuhche|8584|1416|0|D
+gungsuh|8584|1416|0|D
+haettenschweiler|9199|1201|269
+harlow solid italic|8745|3882|5
+harrington|9453|2305|0
+heavy heap|9020|2280|260
+hggothice|8594|1406|0|D
+hggothicm|8594|1406|0|D
+hggyoshotai|8594|1406|0|D
+hgkyokashotai|8594|1406|0|D
+hgmarugothicmpro|8594|1406|0|D
+hgminchob|8594|1406|0|D
+hgminchoe|8594|1406|0|D
+hgpgothice|8594|1406|0
+hgpgothicm|8594|1406|0
+hgpgyoshotai|8594|1406|0
+hgpkyokashotai|8594|1406|0
+hgpminchob|8594|1406|0
+hgpminchoe|8594|1406|0
+hgpsoeikakugothicub|8594|1406|0
+hgpsoeikakupoptai|8594|1406|0
+hgpsoeipresenceeb|8594|1406|0
+hgseikaishotaipro|8594|1406|0|D
+hgsgothice|8594|1406|0
+hgsgothicm|8594|1406|0
+hgsgyoshotai|8594|1406|0
+hgskyokashotai|8594|1406|0
+hgsminchob|8594|1406|0
+hgsminchoe|8594|1406|0
+hgsoeikakugothicub|8594|1406|0|D
+hgsoeikakupoptai|8594|1406|0|D
+hgsoeipresenceeb|8594|1406|0|D
+hgssoeikakugothicub|8594|1406|0
+hgssoeikakupoptai|8594|1406|0
+hgssoeipresenceeb|8594|1406|0
+high tower text|8984|2651|0
+hololens mdl2 assets|10000|0|0
+hp simplified light|9420|2170|0
+hp simplified|9420|2170|0
+hurry up|7880|1930|1560
+huxtable|9380|4020|200
+impact|10088|2109|0
+imprint mt shadow|9292|2490|0
+informal roman|7964|2188|1851
+ink free|9100|3280|0
+iskoola pota|8911|2441|0
+javanese text|12500|10205|0
+jokerman|11562|3560|0
+juice itc|9111|2231|547
+kaiti|8594|1406|0|D
+kredit|11738|3330|322
+kristen itc|10278|3320|0
+kunstler script|8125|2671|142
+latha|10000|3721|0
+leelawadee ui semilight|10791|2510|0
+leelawadee ui|10791|2510|0
+liberation sans|9053|2119|327
+liberation serif|8911|2163|425
+ligurino condensed|9220|1950|0
+ligurino|9140|1900|0
+lucida bright|9277|2109|391
+lucida calligraphy|9277|3252|1084
+lucida console|7891|2109|0
+lucida fax|9399|2051|327
+lucida handwriting|9590|3252|952
+lucida sans typewriter|9277|2051|420
+lucida sans unicode|10967|4399|0
+lucida sans|9277|2109|391
+magneto|9077|3018|20
+maiandra gd|9629|2358|0
+malgun gothic semilight|10884|2417|0|D
+malgun gothic|10884|2417|0|D
+mangal|12412|4385|0
+marlett|10000|0|0
+matura mt script capitals|8569|4736|0
+meiryo|10601|4399|0|D
+merriweather|9840|2730|0
+microsoft gothicneo|9609|2358|0|D
+microsoft himalaya|5918|4082|0
+microsoft jhenghei ui|10156|2544|0
+microsoft jhenghei|10757|2544|0|D
+microsoft mhei|10791|2510|0|D
+microsoft neogothic|10791|2510|0|D
+microsoft new tai lue|9272|3809|0
+microsoft phagspa|10439|2354|0
+microsoft sans serif|9219|2100|0
+microsoft tai le|9272|3442|0
+microsoft yahei ui|10156|2544|0
+microsoft yahei|10581|2617|0|D
+microsoft yi baiti|8594|1416|259
+mingliu-extb|8008|1992|1992|D
+mingliu_hkscs-extb|8008|1992|1992
+mingliu|8008|1992|0|D
+minya nouvelle|8910|2250|0
+mistral|9023|3159|0
+modern love|11499|4897|0
+modern no. 20|8150|2090|460
+mongolian baiti|8442|2192|898
+monotype corsiva|7900|3027|293
+montserrat|9680|2510|0
+ms gothic|8594|1406|0|D
+ms mincho|8594|1406|0|D
+ms outlook|8340|2007|24
+ms pgothic|8594|1406|0
+ms pmincho|8594|1406|0|D
+ms reference sans serif|10054|2100|0
+ms reference specialty|10127|2148|0
+ms ui gothic|8594|1406|0
+mt extra tiger|7349|2651|0
+mt extra|11540|5690|0
+mufferaw|7270|2080|200
+mv boli|11392|4722|0
+myanmar text|10361|8247|0
+neue haas grotesk text pro|9780|2450|0
+neuropol|7358|1655|835
+niagara engraved|8750|1802|156
+niagara solid|8750|1802|156
+nimbus sans narrow|9438|2251|0
+nina|10005|2065|0
+nirmala ui semilight|10791|2510|0
+nirmala ui|10791|2510|0
+noto sans black|10690|2930|0
+noto sans condensed black|10690|2930|0
+noto sans condensed extrabold|10690|2930|0
+noto sans condensed extralight|10690|2930|0
+noto sans condensed light|10690|2930|0
+noto sans condensed medium|10690|2930|0
+noto sans condensed semibold|10690|2930|0
+noto sans condensed thin|10690|2930|0
+noto sans condensed|10690|2930|0
+noto sans extrabold|10690|2930|0
+noto sans extracondensed black|10690|2930|0
+noto sans extracondensed extrabold|10690|2930|0
+noto sans extracondensed extralight|10690|2930|0
+noto sans extracondensed light|10690|2930|0
+noto sans extracondensed medium|10690|2930|0
+noto sans extracondensed semibold|10690|2930|0
+noto sans extracondensed thin|10690|2930|0
+noto sans extracondensed|10690|2930|0
+noto sans extralight|10690|2930|0
+noto sans light|10690|2930|0
+noto sans medium|10690|2930|0
+noto sans semibold|10690|2930|0
+noto sans semicondensed black|10690|2930|0
+noto sans semicondensed extrabold|10690|2930|0
+noto sans semicondensed extralight|10690|2930|0
+noto sans semicondensed light|10690|2930|0
+noto sans semicondensed medium|10690|2930|0
+noto sans semicondensed semibold|10690|2930|0
+noto sans semicondensed thin|10690|2930|0
+noto sans semicondensed|10690|2930|0
+noto sans sinhala blk|10690|2930|0
+noto sans sinhala cond blk|10690|2930|0
+noto sans sinhala cond extbd|10110|2930|0
+noto sans sinhala cond extlt|10690|2930|0
+noto sans sinhala cond light|10110|2930|0
+noto sans sinhala cond med|10110|2930|0
+noto sans sinhala cond sembd|10110|2930|0
+noto sans sinhala cond thin|10110|2930|0
+noto sans sinhala cond|10690|2930|0
+noto sans sinhala extbd|10690|2930|0
+noto sans sinhala extcond blk|10690|2930|0
+noto sans sinhala extcond extbd|10110|2930|0
+noto sans sinhala extcond extlt|10110|2930|0
+noto sans sinhala extcond light|10110|2930|0
+noto sans sinhala extcond med|10110|2930|0
+noto sans sinhala extcond sembd|10690|2930|0
+noto sans sinhala extcond thin|10690|2930|0
+noto sans sinhala extcond|10690|2930|0
+noto sans sinhala extlt|10110|2930|0
+noto sans sinhala light|10690|2930|0
+noto sans sinhala med|10110|2930|0
+noto sans sinhala sembd|10690|2930|0
+noto sans sinhala semcond blk|10110|2930|0
+noto sans sinhala semcond extbd|10690|2930|0
+noto sans sinhala semcond extlt|10110|2930|0
+noto sans sinhala semcond light|10110|2930|0
+noto sans sinhala semcond med|10110|2930|0
+noto sans sinhala semcond sembd|10690|2930|0
+noto sans sinhala semcond thin|10110|2930|0
+noto sans sinhala semcond|10690|2930|0
+noto sans sinhala thin|10690|2930|0
+noto sans sinhala ui|10690|2930|0
+noto sans sinhala|10110|2930|0
+noto sans symbols|14800|5700|0
+noto sans thin|10690|2930|0
+noto sans|10690|2930|0
+noto serif sinhala black|9970|3070|0
+noto serif sinhala condensed black|9970|3070|0
+noto serif sinhala condensed extrabold|9970|3070|0
+noto serif sinhala condensed extralight|9970|3070|0
+noto serif sinhala condensed light|9970|3070|0
+noto serif sinhala condensed medium|9970|3070|0
+noto serif sinhala condensed semibold|9970|3070|0
+noto serif sinhala condensed thin|9970|3070|0
+noto serif sinhala condensed|9970|3070|0
+noto serif sinhala extrabold|9970|3070|0
+noto serif sinhala extracondensed black|9970|3070|0
+noto serif sinhala extracondensed extrabold|9970|3070|0
+noto serif sinhala extracondensed extralight|9970|3070|0
+noto serif sinhala extracondensed light|9970|3070|0
+noto serif sinhala extracondensed medium|9970|3070|0
+noto serif sinhala extracondensed semibold|9970|3070|0
+noto serif sinhala extracondensed thin|9970|3070|0
+noto serif sinhala extracondensed|9970|3070|0
+noto serif sinhala extralight|9970|3070|0
+noto serif sinhala light|9970|3070|0
+noto serif sinhala medium|9970|3070|0
+noto serif sinhala semibold|9970|3070|0
+noto serif sinhala semicondensed black|9970|3070|0
+noto serif sinhala semicondensed extrabold|9970|3070|0
+noto serif sinhala semicondensed extralight|9970|3070|0
+noto serif sinhala semicondensed light|9970|3070|0
+noto serif sinhala semicondensed medium|9970|3070|0
+noto serif sinhala semicondensed semibold|9970|3070|0
+noto serif sinhala semicondensed thin|9970|3070|0
+noto serif sinhala semicondensed|9970|3070|0
+noto serif sinhala thin|9970|3070|0
+noto serif sinhala|9970|3070|0
+nsimsun|8594|1406|1406
+nunito sans|10110|3530|0
+ocr a extended|8579|1768|0
+ocrb|7061|1646|5552
+old english text mt|10029|2158|0
+onyx|9316|2158|0
+open sans|10688|2930|0
+oswald|11930|2890|0
+pacifico|13030|4530|0
+palace script mt|6841|2422|0
+palatino linotype|10498|2993|0
+papyrus|10522|5215|0
+parchment|7490|3179|10
+perpetua titling mt|9800|2231|0
+perpetua|8198|3262|0
+planet benson 2|9650|5480|160
+playbill|8281|1836|0
+playfair display|10820|2510|0
+pmingliu-extb|8008|1992|1992
+pmingliu|8008|1992|0|D
+poor richard|9087|2158|15
+posterama|10420|2881|0
+pristina|8643|4468|0
+pupcat|9710|2080|90
+raavi|10000|6602|0
+rage italic|8467|4102|0
+ravie|10503|2817|0
+roboto condensed|9502|2500|0
+roboto|9502|2500|0
+rockwell condensed|9409|2349|0
+rockwell extra bold|9458|2285|0
+rockwell nova light|10249|2930|0
+rockwell nova|10249|2930|0
+rockwell|9458|2285|0
+sabon next lt|11206|3223|0
+sagona book|9600|2368|0
+sagona extralight|9600|2368|0
+sagona|9600|2368|0
+sans serif collection|16210|10300|2000
+script mt bold|9521|2520|0
+seaford display|7812|2188|2695
+seaford|7812|2188|2695
+segoe marker|9268|2349|0
+segoe mdl2 assets|10000|0|0
+segoe print|12476|4951|225
+segoe script|10889|4951|0
+segoe ui black|10791|2510|205
+segoe ui emoji|10791|2510|0
+segoe ui historic|10791|2510|0
+segoe ui light|10791|2510|0
+segoe ui semibold|10791|2510|0
+segoe ui semilight|10791|2510|0
+segoe ui symbol|10791|2510|0
+segoe ui|10791|2510|0
+segoe wp black|10791|2510|0
+segoe wp light|10791|2510|0
+segoe wp semibold|10791|2510|0
+segoe wp semilight|10791|2510|0
+segoe wp|10791|2510|0
+shell|9310|3100|0
+showcard gothic|10347|2031|0
+shruti|10210|6602|0
+simhei|8594|1406|0|D
+simsun-extb|8594|1406|0|D
+simsun-extg|8594|1406|0|D
+simsun|8594|1406|1406|D
+sitka|7568|2432|2500
+sketchflow print|7998|2500|0
+snap itc|10132|2720|0
+source han serif cn|11510|2860|0|D
+source sans pro semibold|9840|2730|0
+source sans pro|9840|2730|0
+speak pro|9014|2412|0
+srisakdi|9500|2500|0
+stencil|9082|2769|0
+stereofidelic|8010|2060|0
+stzhongsong|9120|2250|0|D
+sybil green|10980|1950|340
+sylfaen|10068|3101|0
+symbol tiger expert|7349|2651|0
+symbol tiger|7349|2651|0
+symbol|10054|2197|0
+tahoma|10005|2065|0
+tandelle|9000|2000|260
+teen light|8380|2540|0
+teen|8580|2660|0
+tempus sans itc|9639|3408|0
+tenorite|9531|2471|0
+the hand extrablack|9458|2529|0
+the hand|9458|2529|0
+the serif hand black|9458|2529|0
+the serif hand|9458|2529|0
+think nothing|11475|6016|0
+tiger expert|7349|2651|0
+times new roman|8911|2163|425
+trade gothic next cond|9590|2407|0
+trade gothic next light|9590|2407|0
+trade gothic next|9590|2407|0
+trebuchet ms|9390|2222|0
+tunga|10000|6602|0
+tw cen mt condensed extra bold|8730|2100|0
+tw cen mt condensed|8271|2412|0
+tw cen mt|8560|2329|0
+ubuntu|9320|1890|280
+univers condensed light|9888|2500|0
+univers condensed|9888|2500|0
+univers light|9888|2500|0
+univers|9888|2500|0
+velvenda cooler|9830|1910|90
+verdana pro cond semibold|10054|2100|0
+verdana pro|10054|2100|0
+verdana|10054|2100|0
+vijaya|7139|2930|0
+viner hand itc|9990|6152|0
+vivaldi|9038|2861|303
+vladimir script|8999|3120|0
+waker|8230|2910|0
+walbaum display light|10269|3062|0
+walbaum display|10269|3062|0
+walbaum|10269|3062|0
+webdings|7998|2002|0
+wickenden cafe ndp|8652|2686|0
+wide latin|9644|2666|0
+wingdings 2|8433|2109|0
+wingdings 3|9277|2109|0
+wingdings|8989|2109|0
+yu gothic ui|10791|2510|0
+yu gothic|9849|3022|3149|D
+yu mincho demibold|9790|3081|0|D
+yu mincho|9951|2920|0|D

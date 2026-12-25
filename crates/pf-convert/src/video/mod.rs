@@ -11,6 +11,9 @@
 //! Kopya denemesi ffmpeg hatasıyla biterse (kapla uyuşmayan zaman damgaları gibi) iş, bütün
 //! akışlar kodlanarak bir kez daha denenir.
 //!
+//! Altyazı hedef kabın taşıyabildiği türde yazılır ([`subtitle_codec`]); taşınamayan altyazı, kullanılmayan
+//! ses parçası, kapak resmi ve GIF'e sığmayan bölüm sonucun notlarında söylenir.
+//!
 //! HDR (PQ/HLG, Dolby Vision 8.x/7) video kodlanırken SDR BT.709'a ton eşlenir (`hdr.rs`);
 //! doğru çevrilemeyen HDR'de (Dolby Vision profil 5) `Hdr` hatası verilir. Kopyalamada renk
 //! bilgisi ve HDR yan verisi olduğu gibi taşınır.
@@ -27,6 +30,7 @@
 
 mod ffmpeg;
 pub use ffmpeg::thumbnail;
+pub(crate) mod gif_shrink;
 pub(crate) mod gpu;
 use gpu::{Gpu, GpuSlot, HwVideo, SlotError, WhenBusy};
 mod hdr;
@@ -41,7 +45,7 @@ use pf_core::Format;
 use crate::openh264::H264Codec;
 use crate::write::TempFile;
 use crate::{Control, ConvertError, Output};
-use ffmpeg::{args, Job, Reporter, Stdout};
+pub(crate) use ffmpeg::{args, locate, run, Job, Reporter, Stdout};
 use probe::{Probe, Stream};
 use settings::*;
 
@@ -78,20 +82,36 @@ pub(crate) fn convert(
         probe::parse(&ffmpeg::probe(&bin, &input.args(None), ctl)?).ok_or(ConvertError::Decode)?;
     ctl.check()?;
 
+    let mut notes = missing(&probe, to);
     let path = match to {
         Format::Gif => gif(&bin, &input, &probe, &rep, dir, stem)?,
         Format::Mp3 | Format::Wav | Format::Flac | Format::Ogg if video_src => {
-            return audio_via_flac(&bin, &input, &probe, to, ctl, &rep, dir, stem);
+            let out = audio_via_flac(&bin, &input, &probe, to, ctl, &rep, dir, stem)?;
+            return Ok(Output { notes, ..out });
         }
         Format::M4a => m4a(&bin, &input, &probe, video_src, &rep, dir, stem)?,
         Format::Mp4 | Format::Mov | Format::Mkv | Format::Webm | Format::Avi => {
             let enc = Encoders { hw, h264 };
-            match container(&bin, &input, &probe, to, true, &rep, dir, stem, enc) {
-                Err(ConvertError::Decode) if copies_any(&probe, to) => {
-                    container(&bin, &input, &probe, to, false, &rep, dir, stem, enc)?
+            let texts = probe
+                .subtitles()
+                .any(|s| subtitle_codec(to, &s.codec).is_some());
+            let mut done = Err(ConvertError::Decode);
+            // Bozuk altyazı videoyu düşürmesin: önce altyazısız, sonra kodlanarak yeniden denenir.
+            for (copy, subtitles) in [(true, true), (true, false), (false, true), (false, false)] {
+                if (!subtitles && !texts) || (!copy && !copies_any(&probe, to)) {
+                    continue;
                 }
-                r => r?,
+                let how = How { copy, subtitles };
+                done = container(&bin, &input, &probe, to, how, &rep, dir, stem, enc);
+                if done != Err(ConvertError::Decode) {
+                    break;
+                }
             }
+            let (path, subtitles) = done?;
+            if texts && !subtitles && !notes.contains(&"subtitles") {
+                notes.push("subtitles");
+            }
+            path
         }
         _ => return Err(ConvertError::Unsupported),
     };
@@ -99,7 +119,46 @@ pub(crate) fn convert(
     Ok(Output {
         files: vec![path],
         dir: None,
+        notes,
     })
+}
+
+/// Kaynakta olup `to`'ya girmeyenler. Biçimin kendisinden belli olanlar (GIF'te ses, ses dosyasında
+/// görüntü) söylenmez.
+fn missing(p: &Probe, to: Format) -> Vec<&'static str> {
+    let sound = to.kind() == pf_core::Kind::Audio;
+    let too_long = |d: f64| d > f64::from(GIF_MAX_SECONDS) + 0.5;
+    let lost_text = |s: &Stream| subtitle_codec(to, &s.codec).is_none();
+    [
+        ("subtitles", !sound && p.subtitles().any(lost_text)),
+        ("otherAudio", sound && p.audios().count() > 1),
+        ("coverArt", to != Format::Gif && p.cover()),
+        (
+            "afterThirtySeconds",
+            to == Format::Gif && p.duration.is_some_and(too_long),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(code, lost)| lost.then_some(code))
+    .collect()
+}
+
+/// Altyazının `to` kabına nasıl gireceği: olduğu gibi (`copy`) ya da kabın metin türüne çevrilerek.
+/// Resim olarak saklanan altyazı (Blu-ray, DVD) yalnız MKV'ye girer; AVI ve GIF altyazı taşımaz.
+fn subtitle_codec(to: Format, codec: &str) -> Option<&'static str> {
+    let text = matches!(
+        codec,
+        "subrip" | "ass" | "ssa" | "webvtt" | "mov_text" | "text"
+    );
+    match (to, codec) {
+        (Format::Mp4 | Format::Mov, _) if text => Some("mov_text"),
+        (Format::Webm, "webvtt") => Some("copy"),
+        (Format::Webm, _) if text => Some("webvtt"),
+        (Format::Mkv, "mov_text" | "text") => Some("subrip"),
+        (Format::Mkv, "hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle") => Some("copy"),
+        (Format::Mkv, _) if text => Some("copy"),
+        _ => None,
+    }
 }
 
 /// Kaynak dosya: demuxer içerikten tanınan biçime zorlanır (oynatma listesi, birleştirme
@@ -447,6 +506,14 @@ fn decode_opts(v: &Stream, tone_map: Option<&hdr::ToneMap>) -> Vec<OsString> {
     }
 }
 
+/// Videonun hedef kaba hangi yolla yazılacağı.
+#[derive(Clone, Copy)]
+struct How {
+    /// Kabın taşıyabildiği akışlar kodlanmadan geçer.
+    copy: bool,
+    subtitles: bool,
+}
+
 /// Video kodlayıcıları: GPU (varsa) ve CPU H.264 için isteğe bağlı bileşen.
 #[derive(Clone, Copy)]
 struct Encoders<'a> {
@@ -460,18 +527,21 @@ fn cpu_needs_component(to: Format) -> bool {
     !cfg!(windows) && matches!(to, Format::Mp4 | Format::Mov | Format::Mkv)
 }
 
+/// Yazılan dosya ve taşınabilen altyazıların eksiksiz girip girmediği.
 #[allow(clippy::too_many_arguments)]
 fn container(
     bin: &Path,
     input: &Input,
     p: &Probe,
     to: Format,
-    allow_copy: bool,
+    how: How,
     rep: &Reporter<'_>,
     dir: &Path,
     stem: &OsStr,
     enc: Encoders<'_>,
-) -> Result<std::path::PathBuf, ConvertError> {
+) -> Result<(std::path::PathBuf, bool), ConvertError> {
+    let allow_copy = how.copy;
+    let subtitles = std::cell::Cell::new(how.subtitles);
     let hw = enc.hw;
     let copy_video = allow_copy && p.video().is_some_and(|v| video_copy_ok(to, &v.codec));
     let encoded = p.video().filter(|v| !copy_video && v.codec != "none");
@@ -556,6 +626,13 @@ fn container(
             if o == 0 {
                 return Err(ConvertError::Decode);
             }
+            for s in p.subtitles().filter(|_| how.subtitles) {
+                if let Some(codec) = subtitle_codec(to, &s.codec) {
+                    a.extend(map_stream(o, s, input.keep_metadata));
+                    a.extend(opt(o, "c", codec));
+                    o += 1;
+                }
+            }
             a.extend(tail(to, &tmp)?);
             // Bileşenin tanıtıcısı yalnızca libopenh264'lü CPU denemesine geçer, GPU'ya geçmez.
             let h264 = match gpu {
@@ -575,6 +652,7 @@ fn container(
                 rep,
             )?;
             produced(&done, &tmp)?;
+            subtitles.set(how.subtitles && !done.subtitles_lost);
             Ok(tmp)
         };
     // Çıktı klasörünün yazılabilirliğini GPU kilidi ve gpu_started bildiriminden önce doğrula:
@@ -635,7 +713,7 @@ fn container(
         cpu_codec()?;
         attempt(None, tmp, rep)?
     };
-    finished.commit(dir, stem, to)
+    Ok((finished.commit(dir, stem, to)?, subtitles.get()))
 }
 
 fn m4a(

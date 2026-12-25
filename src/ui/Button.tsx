@@ -10,7 +10,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
   ghost: 'h-8 px-2.5 text-text-2 hover:bg-raised hover:text-text',
   // Hedef biçim düğmesi: tek tıkla dönüşümü başlatır.
   target:
-    'h-7 w-13 px-1 border border-line-2 bg-raised text-[12px] font-semibold tracking-wide text-text hover:border-accent hover:text-accent-ink',
+    'pf-target h-7 w-13 px-1 text-[12px] font-semibold tracking-wide text-text',
   icon: 'size-7 text-text-3 hover:bg-raised hover:text-text',
 };
 

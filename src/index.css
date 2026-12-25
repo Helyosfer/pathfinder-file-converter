@@ -4,11 +4,386 @@
  * Pathfinder renk belirteçleri. Bileşenler ham renk kodu kullanmaz; Tailwind her --color-*
  * için bg-*, text-*, border-* sınıflarını üretir. Açık tema sistem ayarını izler.
  *
- * Zemin siyaha yakın, metin ve çizgiler gümüş gri. Vurgu: mor → mavi → nane geçişi
- * (grad-1 → grad-2 → grad-3); düz vurgu gerektiğinde accent. accent-ink vurgu renginde yazı içindir
- * (zemine göre okunur tonu).
+ * Zemin mürekkep moru, metin sıcak gri. Uygulamanın kendi rengi: mor → mavi → nane geçişi
+ * (grad-1 → grad-2 → grad-3); düz vurgu gerektiğinde accent, vurgu renginde yazıda accent-ink.
+ *
+ * Renk bilgi taşır: her dosya türünün bir rengi vardır (--color-k-*). `pf-k-*` sınıfı o rengi
+ * `--k` olarak içindekilere verir; kart, simge, düğme ve ilerleme göstergesi yalnız `--k` kullanır.
+ *
+ * Üç görünüş vardır (Ayarlar → Arayüz; `html[data-look]`): Klasör, Kadran, Sade. Bileşenler aynıdır,
+ * yalnız `pf-*` sınıflarının kuralları değişir; tek istisna boş ekrandaki çizimdir (`ui/Hero.tsx`).
  */
 @theme {
+  --color-bg: #120F16;
+  --color-panel: #1C1821;
+  --color-raised: #282330;
+  --color-line: #302A39;
+  --color-line-2: #453D52;
+  --color-text: #F3EFF5;
+  --color-text-2: #BDB5C8;
+  --color-text-3: #928A9F;
+
+  --color-accent: #6F82FF;
+  --color-accent-ink: #A9B4FF;
+  --color-on-accent: #FFFFFF;
+  --color-grad-1: #7B5CFF;
+  --color-grad-2: #4C7DFF;
+  --color-grad-3: #2EE6D6;
+
+  --color-ok: #6FE0A8;
+  --color-danger: #FF8A8F;
+
+  /* Dosya türleri */
+  --color-k-image: #7CC7F2;
+  --color-k-video: #FF9B5E;
+  --color-k-audio: #7FDDA0;
+  --color-k-pdf: #FF7F76;
+  --color-k-doc: #F0C65A;
+  --color-k-gif: #E59FDA;
+
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+  /* Kartın türün rengine boyanma payı, üst kenarındaki ışık ve gölgesi. */
+  --tint: 1;
+  --edge: rgb(255 255 255 / 0.07);
+  --drop: rgb(0 0 0 / 0.45);
+  --chip: var(--color-raised);
+  --all: #9D8DFF;
+  /* Türün renginin üstündeki yazı. */
+  --on-k: #17131C;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --tint: 0.75;
+    --edge: rgb(255 255 255 / 0.9);
+    --drop: rgb(60 40 90 / 0.14);
+    --chip: var(--color-panel);
+    --all: #5B47D8;
+    --on-k: #FFFFFF;
+    --color-bg: #F1EEF5;
+    --color-panel: #FFFFFF;
+    --color-raised: #EEEAF3;
+    --color-line: #E3DDEA;
+    --color-line-2: #CFC6DA;
+    --color-text: #1B1621;
+    --color-text-2: #51495D;
+    --color-text-3: #6C6379;
+
+    --color-accent: #4F5FE8;
+    --color-accent-ink: #4350CC;
+    --color-on-accent: #FFFFFF;
+    --color-grad-1: #7B5CFF;
+    --color-grad-2: #4C7DFF;
+    --color-grad-3: #1CBFB1;
+
+    --color-ok: #0F7A4B;
+    --color-danger: #C22F3E;
+
+    --color-k-image: #1670AB;
+    --color-k-video: #B4500F;
+    --color-k-audio: #1A7A45;
+    --color-k-pdf: #C23530;
+    --color-k-doc: #866000;
+    --color-k-gif: #9C3B8C;
+  }
+}
+
+/* Türün rengi. Kayıtlı özellik olduğu için sekme değişince ışık yumuşakça döner. */
+@property --k {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #8E7BFF;
+}
+.pf-k-all { --k: var(--all); }
+.pf-k-image { --k: var(--color-k-image); }
+.pf-k-video { --k: var(--color-k-video); }
+.pf-k-audio { --k: var(--color-k-audio); }
+.pf-k-pdf { --k: var(--color-k-pdf); }
+.pf-k-document { --k: var(--color-k-doc); }
+.pf-k-gif { --k: var(--color-k-gif); }
+.pf-k-other { --k: var(--color-text-3); }
+
+/*
+ * Görünüş: Klasör. Bölüm, kulakçığı türün renginde bir dosya klasörüdür; rozet köşesi kıvrık belge,
+ * ilerleme ise kesikli bir yol üzerinde ilerleyen işarettir.
+ */
+[data-look='folder'] .pf-light {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--k) calc(15% * var(--tint)), transparent), transparent 15rem);
+  transition: --k 0.45s ease;
+}
+[data-look='folder'] .pf-nav {
+  box-shadow: inset 0 -1px 0 var(--color-line-2);
+}
+[data-look='folder'] .pf-tabs {
+  align-self: flex-end;
+  padding: 0;
+}
+[data-look='folder'] .pf-tab {
+  height: 2.375rem;
+  border-radius: 10px 10px 0 0;
+}
+[data-look='folder'] .pf-tab[aria-selected='true'] {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--k) 24%, var(--color-panel)), var(--color-panel));
+  box-shadow: inset 0 3px 0 var(--k), inset 1px 0 0 var(--color-line-2), inset -1px 0 0 var(--color-line-2);
+}
+/* Kulakçık: sağ kenarı eğik, gövdeye bitişik. */
+[data-look='folder'] .pf-head {
+  min-height: 2.25rem;
+  padding: 0;
+  align-items: flex-end;
+}
+[data-look='folder'] .pf-title {
+  position: relative;
+  height: 2.125rem;
+  /* Eğik kenar kutunun dışına taşar; yanındaki yazı altında kalmasın. */
+  margin-right: 1.25rem;
+  padding: 0 0.125rem 0 0.75rem;
+  border-radius: 10px 0 0 0;
+  color: var(--on-k);
+  background: var(--k);
+}
+[data-look='folder'] .pf-title::after {
+  content: '';
+  position: absolute;
+  inset: 0 -1.75rem 0 auto;
+  width: 2.75rem;
+  background: var(--k);
+  border-radius: 0 8px 0 0;
+  transform: skewX(24deg);
+  transform-origin: bottom;
+  z-index: -1;
+}
+[data-look='folder'] .pf-title > * {
+  color: inherit;
+}
+[data-look='folder'] .pf-tile {
+  width: auto;
+  height: auto;
+}
+[data-look='folder'] .pf-bulk {
+  padding-bottom: 0.25rem;
+}
+[data-look='folder'] .pf-body,
+[data-look='folder'] .pf-batch {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--k) calc(10% * var(--tint)), var(--color-panel)), var(--color-panel) 7rem);
+  border: 1px solid color-mix(in oklab, var(--k) 24%, var(--color-line));
+  box-shadow: 0 10px 22px -16px var(--drop);
+}
+[data-look='folder'] .pf-body {
+  border-top: 3px solid var(--k);
+  border-radius: 0 12px 14px 14px;
+}
+[data-look='folder'] .pf-body > :first-child {
+  border-top: 0;
+}
+[data-look='folder'] .pf-rule {
+  border-color: var(--color-line);
+}
+/* Köşesi kıvrık belge. */
+[data-look='folder'] .pf-badge {
+  color: color-mix(in oklab, var(--k) 62%, var(--color-text));
+  background:
+    linear-gradient(225deg, transparent 50%, var(--k) 50%) top right / 9px 9px no-repeat,
+    linear-gradient(225deg, transparent 6.4px, color-mix(in oklab, var(--k) 23%, var(--color-panel)) 6.4px);
+  border-radius: 4px 0 4px 4px;
+  padding-right: 5px;
+  letter-spacing: 0.02em;
+}
+[data-look='folder'] .pf-target {
+  background: var(--chip);
+  border: 1px solid var(--color-line-2);
+  border-bottom: 2px solid color-mix(in oklab, var(--k) 65%, var(--color-line-2));
+}
+[data-look='folder'] .pf-target:hover,
+[data-look='folder'] .pf-target[aria-current='true'] {
+  color: var(--on-k);
+  background: var(--k);
+  border-color: var(--k);
+}
+/* Yol: önü kesikli, geçilen kısmı dolu, başında işaret. */
+[data-look='folder'] .pf-bar {
+  background: repeating-linear-gradient(90deg, color-mix(in oklab, var(--k) 45%, var(--color-line-2)) 0 4px, transparent 4px 8px) center / 100% 2px no-repeat;
+}
+[data-look='folder'] .pf-bar[data-mode='determinate'] {
+  overflow: visible;
+}
+[data-look='folder'] .pf-fill {
+  position: relative;
+  min-width: 10px;
+  background: linear-gradient(var(--k), var(--k)) center / 100% 4px no-repeat;
+  border-radius: 999px;
+}
+[data-look='folder'] .pf-fill::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: var(--k);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--k) 28%, transparent);
+}
+[data-look='folder'] .pf-shimmer {
+  display: none;
+}
+[data-look='folder'] .pf-bar:has(.pf-shimmer) .pf-fill::after {
+  animation: pf-pulse 1.4s ease-in-out infinite;
+}
+@keyframes pf-pulse {
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--k) 12%, transparent);
+  }
+}
+/* Boş ekrandaki klasör. Parçaların arasında zemin renginde ince bir aralık vardır. */
+.pf-hero .pf-paper,
+.pf-hero .pf-front {
+  fill: var(--k);
+  stroke: var(--color-bg);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.pf-hero .pf-fold {
+  fill: var(--color-bg);
+  opacity: 0.35;
+}
+.pf-hero .pf-ink {
+  stroke: var(--on-k);
+}
+/*
+ * Tek türün sekmesinde bütün kâğıtlar klasörün rengindedir; tek parça görünmesinler diye tonları
+ * ayrılır: ortadaki en açık, kenarlara doğru klasörün rengine yaklaşır.
+ */
+.pf-hero .pf-toned .pf-paper {
+  fill: color-mix(in oklab, var(--k) var(--tone), #FFFFFF);
+}
+.pf-hero .pf-toned .pf-fold {
+  fill: var(--k);
+  opacity: 1;
+}
+.pf-hero .pf-toned .pf-ink {
+  stroke: color-mix(in oklab, var(--k) 32%, #17131C);
+}
+/* Üstüne gelince belgeler biraz yükselir. */
+.pf-hero .pf-sheet {
+  transition: translate 0.25s ease;
+}
+.pf-drop:hover .pf-sheet {
+  translate: 0 -5px;
+}
+
+/*
+ * Görünüş: Kadran. Türün rengine boyanmış cam kartlar, ışıyan simgeler, çentikli göstergeler.
+ */
+/* Pencerenin ışığı: seçili sekmenin rengi yukarıdan vurur; "Tümü"nde soğuktan sıcağa üç renk. */
+[data-look='dial'] .pf-light {
+  background: radial-gradient(90% 75% at 50% -12%, color-mix(in oklab, var(--k) calc(24% * var(--tint)), transparent), transparent 70%);
+  transition: --k 0.45s ease;
+}
+
+[data-look='dial'] .pf-light.pf-k-all {
+  background:
+    radial-gradient(55% 70% at 4% -8%, color-mix(in oklab, var(--color-k-image) calc(20% * var(--tint)), transparent), transparent 70%),
+    radial-gradient(60% 62% at 50% -16%, color-mix(in oklab, var(--color-k-video) calc(19% * var(--tint)), transparent), transparent 70%),
+    radial-gradient(55% 70% at 96% -8%, color-mix(in oklab, var(--color-k-audio) calc(17% * var(--tint)), transparent), transparent 70%);
+}
+
+/* Türün rengine boyanmış cam kart. */
+[data-look='dial'] .pf-card,
+[data-look='dial'] .pf-batch {
+  background: linear-gradient(
+    168deg,
+    color-mix(in oklab, var(--k) calc(23% * var(--tint)), var(--color-panel)),
+    color-mix(in oklab, var(--k) calc(11% * var(--tint)), var(--color-panel)) 9rem,
+    color-mix(in oklab, var(--k) calc(6% * var(--tint)), var(--color-panel)) 26rem
+  );
+  border: 1px solid color-mix(in oklab, var(--k) 30%, var(--color-line));
+  box-shadow: inset 0 1px 0 var(--edge), 0 10px 24px -14px var(--drop);
+}
+
+[data-look='dial'] .pf-rule {
+  border-color: color-mix(in oklab, var(--k) 16%, var(--color-line));
+}
+
+/* Simge karosu. */
+[data-look='dial'] .pf-tile {
+  color: var(--k);
+  background: linear-gradient(160deg, color-mix(in oklab, var(--k) 40%, var(--color-raised)), color-mix(in oklab, var(--k) 15%, var(--color-raised)));
+  border: 1px solid color-mix(in oklab, var(--k) 45%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge), 0 0 16px -5px var(--k);
+}
+
+/* Dosya biçimi rozeti ve hedef düğmeleri. */
+[data-look='dial'] .pf-badge {
+  /* Küçük ve kalın yazı okunaklı kalsın diye metne doğru koyulaşır (≥ 4,5:1). */
+  color: color-mix(in oklab, var(--k) 72%, var(--color-text));
+  background: color-mix(in oklab, var(--k) 17%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k) 24%, transparent);
+}
+
+[data-look='dial'] .pf-target {
+  background: color-mix(in oklab, var(--k) 9%, var(--chip));
+  border: 1px solid color-mix(in oklab, var(--k) 22%, var(--color-line-2));
+  box-shadow: inset 0 1px 0 var(--edge);
+}
+
+[data-look='dial'] .pf-target:hover, [data-look='dial'] .pf-target[aria-current='true'] {
+  color: var(--k);
+  background: color-mix(in oklab, var(--k) 20%, var(--chip));
+  border-color: var(--k);
+}
+
+/* Sekme: seçili olan kendi renginde yükselir. */
+[data-look='dial'] .pf-tabs {
+  background: color-mix(in oklab, var(--color-bg) 72%, transparent);
+  border: 1px solid var(--color-line);
+  box-shadow: inset 0 1px 3px var(--drop);
+}
+
+[data-look='dial'] .pf-tab[aria-selected='true'] {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--k) 27%, var(--color-raised)), color-mix(in oklab, var(--k) 13%, var(--color-raised)));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k) 60%, transparent), 0 0 14px -6px var(--k);
+}
+
+/* Kadranın ortasındaki cam düğme. */
+[data-look='dial'] .pf-dial {
+  color: var(--k);
+  background:
+    radial-gradient(70% 45% at 50% 14%, var(--edge), transparent),
+    radial-gradient(circle at 50% 30%, color-mix(in oklab, var(--k) 26%, var(--color-panel)), var(--color-panel) 78%);
+  border: 1px solid color-mix(in oklab, var(--k) 40%, var(--color-line-2));
+  box-shadow: 0 0 34px -10px var(--k), 0 12px 24px -14px var(--drop);
+}
+
+/* Çentikli gösterge: doluluk, kadran çentikleri gibi tek tek yanar. */
+[data-look='dial'] .pf-bar {
+  --ticks: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 4px);
+  background: color-mix(in oklab, var(--k) 20%, var(--color-raised));
+  -webkit-mask-image: var(--ticks);
+  mask-image: var(--ticks);
+}
+
+[data-look='dial'] .pf-fill {
+  background: linear-gradient(90deg, color-mix(in oklab, var(--k) 55%, var(--color-panel)), var(--k) 70%, color-mix(in oklab, var(--k) 70%, var(--color-text)));
+}
+
+[data-look='dial'] .pf-tabs {
+  margin-bottom: 0.25rem;
+}
+[data-look='dial'] .pf-batch {
+  border-radius: 12px;
+}
+
+/* Görünüş: Sade. Nötr zemin, renk yalnız rozette ve ilerlemede. */
+:root[data-look='plain'] {
+  --tint: 0;
   --color-bg: #0A0A0D;
   --color-panel: #121216;
   --color-raised: #1A1A20;
@@ -16,35 +391,10 @@
   --color-line-2: #2E2E37;
   --color-text: #E9EAEF;
   --color-text-2: #A6A9B4;
-  --color-text-3: #6F7280;
-
-  --color-accent: #4C7DFF;
-  --color-accent-ink: #8EA9FF;
-  --color-on-accent: #FFFFFF;
-  --color-grad-1: #7B5CFF;
-  --color-grad-2: #4C7DFF;
-  --color-grad-3: #2EE6D6;
-
-  --color-ok: #3FD7A6;
-  --color-danger: #FF6F7D;
-
-  /* Tür rozetleri */
-  --color-k-image: #8EA9FF;
-  --color-k-video: #A993FF;
-  --color-k-audio: #4FE3D5;
-  --color-k-pdf: #FF8A94;
-  --color-k-doc: #B5B8C2;
-
-  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --color-text-3: #838694;
 }
-
-:root {
-  color-scheme: dark;
-}
-
 @media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
+  :root[data-look='plain'] {
     --color-bg: #F3F4F7;
     --color-panel: #FFFFFF;
     --color-raised: #ECEDF2;
@@ -52,24 +402,62 @@
     --color-line-2: #CFD2DA;
     --color-text: #16171C;
     --color-text-2: #4D515D;
-    --color-text-3: #7F8391;
-
-    --color-accent: #4C7DFF;
-    --color-accent-ink: #2F5FE0;
-    --color-on-accent: #FFFFFF;
-    --color-grad-1: #7B5CFF;
-    --color-grad-2: #4C7DFF;
-    --color-grad-3: #2EE6D6;
-
-    --color-ok: #0E8A63;
-    --color-danger: #CF3447;
-
-    --color-k-image: #2F5FE0;
-    --color-k-video: #6844E8;
-    --color-k-audio: #0B8C82;
-    --color-k-pdf: #CF3447;
-    --color-k-doc: #5A5E6B;
+    --color-text-3: #656976;
   }
+}
+[data-look='plain'] .pf-nav {
+  box-shadow: inset 0 -1px 0 var(--color-line);
+}
+[data-look='plain'] .pf-tab {
+  border-radius: 0;
+  height: 2.375rem;
+}
+[data-look='plain'] .pf-tab:not([aria-selected='true']) svg {
+  color: inherit;
+}
+[data-look='plain'] .pf-tab[aria-selected='true'] {
+  box-shadow: inset 0 -2px 0 var(--k);
+}
+[data-look='plain'] .pf-head {
+  min-height: 2rem;
+  padding: 0 0.25rem 0.375rem;
+}
+[data-look='plain'] .pf-tile {
+  display: none;
+}
+[data-look='plain'] .pf-body,
+[data-look='plain'] .pf-batch {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+}
+[data-look='plain'] .pf-body > :first-child {
+  border-top: 0;
+}
+[data-look='plain'] .pf-rule {
+  border-color: var(--color-line);
+}
+[data-look='plain'] .pf-badge {
+  color: color-mix(in oklab, var(--k) 80%, var(--color-text));
+  background: color-mix(in oklab, var(--k) 12%, transparent);
+}
+[data-look='plain'] .pf-target {
+  background: var(--color-raised);
+  border: 1px solid var(--color-line-2);
+}
+[data-look='plain'] .pf-target:hover,
+[data-look='plain'] .pf-target[aria-current='true'] {
+  color: var(--color-accent-ink);
+  border-color: var(--color-accent);
+}
+[data-look='plain'] .pf-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-raised);
+}
+[data-look='plain'] .pf-fill {
+  border-radius: 999px;
+  background: var(--k);
 }
 
 html,
@@ -119,7 +507,7 @@ textarea {
  * çalışıyor" işareti. Hareket azaltma isteniyorsa ikisi de durağan, çizgili görünür.
  */
 .pf-indeterminate {
-  background: linear-gradient(90deg, transparent, var(--color-grad-1), var(--color-grad-2), var(--color-grad-3), transparent);
+  background: linear-gradient(90deg, transparent, var(--k), transparent);
   animation: pf-slide 1.4s ease-in-out infinite;
 }
 .pf-shimmer {
@@ -145,13 +533,20 @@ textarea {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .pf-light,
+  .pf-sheet {
+    transition: none !important;
+  }
+  .pf-fill::after {
+    animation: none !important;
+  }
   .pf-indeterminate {
     left: 0;
     width: 100%;
     animation: none;
     background: repeating-linear-gradient(
       -45deg,
-      var(--color-grad-2) 0 6px,
+      var(--k) 0 6px,
       transparent 6px 12px
     );
     opacity: 0.6;

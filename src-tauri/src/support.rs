@@ -121,6 +121,7 @@ mod tests {
             tauri_dir.join("Cargo.toml"),
             root.join("crates/pf-core/Cargo.toml"),
             root.join("crates/pf-convert/Cargo.toml"),
+            root.join("crates/pf-office/Cargo.toml"),
             root.join("crates/pf-store/Cargo.toml"),
         ];
         let forbidden = ["reqwest", "ureq", "hyper", "isahc", "surf", "attohttpc"];
@@ -146,7 +147,7 @@ mod tests {
         // kullanmaz. (O modül de yalnızca `--pf-component` alt sürecinde çalışır.)
         let net = tauri_dir.join("src/components/net.rs");
         let mut stack = vec![tauri_dir.join("src")];
-        for c in ["pf-core", "pf-convert", "pf-store"] {
+        for c in ["pf-core", "pf-convert", "pf-office", "pf-store"] {
             stack.push(root.join("crates").join(c).join("src"));
         }
         while let Some(d) = stack.pop() {

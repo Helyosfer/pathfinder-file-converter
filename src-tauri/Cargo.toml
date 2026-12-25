@@ -42,4 +42,6 @@ rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
 pdf-writer = "0.12"
+# Denemelerin Word belgelerini kurmak ve e-kitabı açmak için; pf-office üzerinden zaten ağaçta.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile.workspace = true

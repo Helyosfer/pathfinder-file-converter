@@ -14,7 +14,7 @@ Video dönüşümleri için programla birlikte gelen ffmpeg. Bu belge ikilinin n
 
 Bu makinede kullanılan sürümler: gcc/g++ 16.2.1, GNU make 4.4.1, nasm 3.02, pkg-config 3.0.11, Python 3.14, GnuPG 2.4.9, GNU tar 1.35, xz 5.8.5, rustc 1.100.1, glibc 2.44. cmake bu betikte gerekmiyor (uygulamanın libFLAC/libopus paketleri için gerekiyor). Aynı anda iki çalıştırma `flock` ile sıraya girer.
 
-Gereken araçlar (derleyen makinede): `gcc`, `g++`, `make`, `nasm`, `pkg-config`, `python3`, `curl`, `tar`, `xz`, `gzip`, `bzip2`, `ldd`, `sha256sum`, `strip`, `rustc` (hedef üçlüsü için); imza denetimi için `gpg` + `gpgv` (yoksa uyarı verir, SHA-256 yine zorunludur). `meson` ve `ninja` bu makinede yoktu: dav1d, libdrm ve libva bunları istediği için betik ikisini de sabit sürümden, doğrulayarak önbelleğe indirir (ninja kaynaktan `configure.py --bootstrap` ile derlenir, meson kurulmadan `meson.py` olarak çalışır). Bunlar ürüne girmez. Sisteme `meson`/`ninja` kurulsa da betik kendi sabit sürümlerini kullanır (tekrarlanabilirlik).
+Gereken araçlar (derleyen makinede): `gcc`, `g++`, `make`, `nasm`, `pkg-config`, `python3`, `curl`, `tar`, `xz`, `gzip`, `bzip2`, `ldd`, `sha256sum`, `strip`, `rustc` (hedef üçlüsü için); `patch`; imza denetimi için `gpg` + `gpgv` (yoksa betik durur, SHA-256 da zorunludur). `meson` ve `ninja` bu makinede yoktu: dav1d, libdrm ve libva bunları istediği için betik ikisini de sabit sürümden, doğrulayarak önbelleğe indirir (ninja kaynaktan `configure.py --bootstrap` ile derlenir, meson kurulmadan `meson.py` olarak çalışır). Bunlar ürüne girmez. Sisteme `meson`/`ninja` kurulsa da betik kendi sabit sürümlerini kullanır (tekrarlanabilirlik).
 
 ## Sürümler, kaynaklar, doğrulama
 

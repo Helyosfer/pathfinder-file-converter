@@ -63,6 +63,7 @@ const configured = (over: Partial<Settings> = {}): Settings => ({
   advanced: false,
   keepMetadata: false,
   hideCategoryTabs: false,
+  look: 'folder',
   thumbnails: false,
   hwVideo: 'auto',
   profiles: [],

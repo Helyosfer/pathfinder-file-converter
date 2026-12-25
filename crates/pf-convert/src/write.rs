@@ -289,10 +289,20 @@ impl Drop for PagesDir {
 /// oluşturduğu çıktılara uygulanır; izin desteklemeyen dosya sistemlerinde (FAT) hata yok sayılır.
 #[cfg(unix)]
 pub(crate) fn settle_permissions(src: &Path, files: &[PathBuf], dir: Option<&Path>) {
+    settle_shared_permissions(&[src], files, dir);
+}
+
+/// Birden çok kaynaktan yapılan çıktı: hiçbir kaynaktan geniş erişim kazanmaz.
+#[cfg(unix)]
+pub(crate) fn settle_shared_permissions(srcs: &[&Path], files: &[PathBuf], dir: Option<&Path>) {
     use std::os::unix::fs::PermissionsExt;
-    let Ok(m) = fs::metadata(src) else { return };
+    let mut shared = 0o066;
+    for src in srcs {
+        let Ok(m) = fs::metadata(src) else { return };
+        shared &= m.permissions().mode();
+    }
     let umask = process_umask();
-    let file_mode = (0o600 | (m.permissions().mode() & 0o066)) & 0o666 & !umask;
+    let file_mode = (0o600 | shared) & 0o666 & !umask;
     for f in files {
         if fs::symlink_metadata(f).is_ok_and(|m| m.file_type().is_file()) {
             let _ = fs::set_permissions(f, fs::Permissions::from_mode(file_mode));
@@ -314,6 +324,8 @@ pub(crate) fn settle_permissions(src: &Path, files: &[PathBuf], dir: Option<&Pat
 
 #[cfg(not(unix))]
 pub(crate) fn settle_permissions(_src: &Path, _files: &[PathBuf], _dir: Option<&Path>) {}
+#[cfg(not(unix))]
+pub(crate) fn settle_shared_permissions(_: &[&Path], _: &[PathBuf], _: Option<&Path>) {}
 
 /// Sürecin umask'i (`/proc/self/status`, Linux 4.7+); okunamazsa yaygın varsayılan 022.
 #[cfg(unix)]

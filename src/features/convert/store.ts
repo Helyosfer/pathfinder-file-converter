@@ -1,14 +1,18 @@
-import type { CompressResult, FileInfo, Format, JobResult, Kind, Profile, Suggestion } from '../../lib/ipc';
+import type { CompressResult, EbookOptions, FileInfo, Format, JobResult, Kind, PageRef, PagesMode, Profile, Suggestion } from '../../lib/ipc';
 import { formatLabel, KINDS } from '../settings/settings';
 import { addSample, averageRemaining, remaining, type Sample } from './eta';
 
-/** Bir dosyaya yapılacak iş: başka biçime dönüştürme ya da sınıra küçültme. */
+/** Bir dosyaya yapılacak iş: başka biçime dönüştürme, sınıra küçültme ya da PDF sayfalarını kaydetme. */
 export type Task =
-  | { op: 'convert'; target: Suggestion }
+  /** `ebook`: e-kitap ayarlarıyla (yalnız hedef EPUB iken). */
+  | { op: 'convert'; target: Suggestion; ebook?: EbookOptions }
   /** `to` `null` ise biçim kaynağınki kalır; `label` çıktı biçiminin adıdır. */
-  | { op: 'compress'; maxBytes: number; to: Format | null; label: string };
+  | { op: 'compress'; maxBytes: number; to: Format | null; label: string }
+  /** Sayfa düzenleyicisi; iş ilk kaynağın satırında görünür. `stamps`: kaynakların `PdfInfo.stamp`'leri. */
+  | { op: 'pages'; sources: string[]; stamps: string[]; pages: PageRef[]; mode: PagesMode; label: string };
 
 export type CompressTask = Extract<Task, { op: 'compress' }>;
+export type PagesTask = Extract<Task, { op: 'pages' }>;
 
 /** Biten işin sonucu; küçültmede `compress` öncesi/sonrası boyutları taşır. */
 export interface Outcome extends JobResult {
@@ -203,34 +207,41 @@ export function commonTargets(items: Item[]): Suggestion[] {
 
 // --- Küçültme ---
 
-/** Küçültmenin yazabildiği biçimler (sözleşme). Başkaları `to` olmadan küçültülemez. */
+/** Küçültmenin yazabildiği biçimler (sözleşme). Başkaları, biçim istenmemişse JPG olur. */
 export const COMPRESS_WRITABLE: Format[] = ['png', 'jpeg', 'webp', 'avif'];
 
 /** Küçültülebilen türler: resimler ve PDF'ler (taranmış belgelerin sayfa resimleri). */
 export const compressKinds: Kind[] = ['image', 'pdf'];
 
+/** Küçültülen dosyanın biçimi; `to`: istenen (bkz. `compressTask`). */
+export const compressedAs = (info: FileInfo, to: Format | null): Format =>
+  to ?? (info.format && (['pdf', 'gif', ...COMPRESS_WRITABLE] as Format[]).includes(info.format) ? info.format : 'jpeg');
+
 /**
- * Küçültmenin çıktı biçimi: istenen biçim kaynağınkiyle aynıysa `null` (biçim korunur); hiçbir şey
- * istenmemişse ve kaynak yazılamıyorsa (HEIC, JXL …) JPG. PDF her zaman PDF kalır: yalnızca sayfa
- * resimleri yeniden sıkıştırılır, metin ve bağlantılar korunur.
+ * `to`: istenen biçim; kaynağınkiyle aynıysa ya da istenmemişse `null`. O zaman biçim korunur, kaynak
+ * yazılamıyorsa (HEIC, TIFF …) JPG olur ve zaten sınırın altındaki dosyaya dokunulmaz (arka uç karar
+ * verir). PDF her zaman PDF kalır: yalnızca sayfa resimleri yeniden sıkıştırılır, metin ve bağlantılar
+ * korunur. Hareketli GIF hareketli kalır, hareketsizi JPG olur.
  */
 export function compressTask(info: FileInfo, maxBytes: number, want: Format | null = null): CompressTask {
   if (info.format === 'pdf') return { op: 'compress', maxBytes, to: null, label: info.label ?? formatLabel('pdf') };
-  let to: Format | null = want;
-  if (to && to === info.format) to = null;
-  if (!to && (!info.format || !COMPRESS_WRITABLE.includes(info.format))) to = 'jpeg';
-  const label = to ? formatLabel(to) : (info.label ?? formatLabel(info.format!));
+  const to = want === info.format ? null : want;
+  const as = compressedAs(info, to);
+  const label = as === info.format ? (info.label ?? formatLabel(as)) : formatLabel(as);
   return { op: 'compress', maxBytes, to, label };
 }
 
-export const canCompress = (it: Item) => isPending(it) && !!it.info.kind && compressKinds.includes(it.info.kind);
+/** SVG çizimi küçültülmez; arka uç reddeder. */
+const shrinks = (info: FileInfo) => !!info.kind && compressKinds.includes(info.kind) && info.format !== 'svg';
+
+export const canCompress = (it: Item) => isPending(it) && shrinks(it.info);
 
 /**
  * Sınıra sığmayan küçültmeden sonra "JPG olarak küçült" önerilir mi: yalnızca zaten JPG'ye
- * küçültülmeyen resimlerde (PDF'in biçimi değişmez).
+ * küçültülmeyen resimlerde (PDF'in biçimi değişmez; sığmayan GIF hareketlidir, JPG'de hareketi kaybolurdu).
  */
 export const offersJpg = (task: CompressTask, info: FileInfo) =>
-  info.kind === 'image' && task.to !== 'jpeg' && !(task.to === null && info.format === 'jpeg');
+  info.kind === 'image' && info.format !== 'gif' && compressedAs(info, task.to) !== 'jpeg';
 
 // --- Profiller ---
 
@@ -243,7 +254,8 @@ export function incompatibleImageTarget(profile: Profile): Format | null {
 /**
  * Profili uygulayınca başlayacak işler: boştaki her dosya, türünün profil hedefine dönüştürülür.
  * Profilde boyut sınırı varsa resimler ve PDF'ler dönüştürülmez, hedef sınıra küçültülür (PDF'in
- * biçimi değişmez). Küçültmede resim hedefi isteğe bağlıdır. Desteklenmeyen hedefler atlanır.
+ * biçimi değişmez). Küçültmede resim hedefi isteğe bağlıdır. Desteklenmeyen hedefler ve sınır
+ * varken SVG atlanır.
  */
 export function profilePlan(items: Item[], profile: Profile): { path: string; task: Task }[] {
   const plan: { path: string; task: Task }[] = [];
@@ -253,7 +265,7 @@ export function profilePlan(items: Item[], profile: Profile): { path: string; ta
     if (skipImages && it.info.kind === 'image') continue;
     const want = profile.targets[it.info.kind] ?? null;
     if (compressKinds.includes(it.info.kind) && profile.maxBytes) {
-      plan.push({ path: it.info.path, task: compressTask(it.info, profile.maxBytes, want) });
+      if (shrinks(it.info)) plan.push({ path: it.info.path, task: compressTask(it.info, profile.maxBytes, want) });
       continue;
     }
     const target = want && it.info.targets.find((t) => t.format === want);
@@ -264,6 +276,16 @@ export function profilePlan(items: Item[], profile: Profile): { path: string; ta
 
 /** İşin çıktı biçiminin adı (ilerleme ve iptal metinleri için). */
 export const taskLabel = (t: Task) => (t.op === 'convert' ? t.target.label : t.label);
+
+/** Kaç PDF'in sayfalarını birleştiriyor (başka işlerde 0). */
+export const mergedFiles = (t: Task) => (t.op === 'pages' ? new Set(t.pages.map((p) => p.source)).size : 0);
+
+/** Kaynak dosyanın kendisinden gelen hatalar. */
+const SOURCE_ERRORS = new Set(['notFound', 'directory', 'permission', 'io', 'read', 'empty', 'unknown', 'unsupported', 'decode', 'encrypted', 'adobeForm']);
+
+/** İş ilk dosyanın satırında görünür; sorun ise sayfası alınan ötekilerden birinde olabilir. */
+export const anyFileFailed = (t: Task, error: string) =>
+  t.op === 'pages' && t.pages.some((p) => p.source > 0) && SOURCE_ERRORS.has(error);
 
 // --- Süren işler ---
 

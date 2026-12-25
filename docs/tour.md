@@ -1,65 +1,89 @@
-# Pathfinder File Converter
+# Pathfinder visual tour
 
-[Home](../README.md) · [Technical guide](guide.md) · [Türkçe](tour.tr.md)
+[Home](../README.en.md) · [Technical guide](guide.md) · [Türkçe](tour.tr.md)
 
-Captured in the Linux app using synthetic sample files.
+The pictures show the app's own interface in the dark theme, with made-up sample files. Pathfinder follows the light or dark theme of your computer.
 
 ## 1. Add files
 
-Drop a few files into the window or click **Choose files**. Use the tabs to focus on one file type and **All** to see the whole queue.
+Drop files anywhere in the window or click **Choose files**. You can add several files at once.
 
-![Add files](screenshots/start-en.png)
+![The empty window: a place to drop files and the Choose files button](screenshots/start-en.png)
 
-## 2. Turn on thumbnails
+## 2. Click a format
 
-Open **Settings → Show thumbnails**. This is off by default. Visible images and videos get previews one at a time, using the first frame for videos. Leave it off to save CPU time. You can also change the language, tabs and output folder here.
+Every row has buttons for the formats that file is most often turned into. Clicking one starts the conversion right away. If there are several files of the same type, the buttons above the section convert all of them. The tabs at the top show one type at a time.
 
-![Turn on thumbnails](screenshots/settings-en.png)
+![Rows for images, video, audio, PDF and documents, each with the formats that fit](screenshots/formats-en.png)
 
-## 3. Pick a target
+## 3. See the other formats
 
-Click **JPG** next to the PNG to convert it immediately. Pick **MP3** next to the MP4 to extract just the sound. Audio and files without a usable preview keep their format labels.
+The **…** button opens the other formats available for that file. Press Esc to close the menu without choosing.
 
-![Pick a target](screenshots/formats-en.png)
+![The other formats for a video: WebM, M4A, MKV, WAV, AVI, FLAC, OGG](screenshots/more-en.png)
 
-## 4. Explore more formats
+## 4. Watch the progress
 
-Open **…** to see the other formats available for that file. Press Esc to close the menu without starting a job.
+Every job runs in its own row. Meanwhile you can switch tabs, add files, or stop a job with **Cancel**. When the limit of parallel jobs is reached, the next files wait their turn.
 
-![Explore more formats](screenshots/more-en.png)
+![An image, a video and an audio file converting at the same time](screenshots/progress-en.png)
 
-## 5. Set a size limit
+## 5. Find your files
 
-Click **Compress** and pick a limit or enter a custom value in MB. Pathfinder can shrink page images inside scanned PDFs. Some files cannot reach the requested size.
+**Show in folder** takes you to the new file. The **Start over** arrows next to it bring the format buttons back, so you can convert the same file again. **Clear finished** only removes finished files from the list; the saved files stay on disk.
 
-![Set a size limit](screenshots/size-en.png)
+![Four finished conversions with the names of the new files](screenshots/done-en.png)
 
-## 6. Watch the queue
+## 6. Turn documents into PDFs
 
-The JPG has been saved and the video is converting to WebM. Switch tabs without stopping the job or click **Cancel**. Additional files wait when the parallel job limit is reached.
+Word, Excel, PowerPoint and OpenDocument files become PDFs with one click. If something in the document could not be carried over or had to change, a note with a warning triangle appears; click it for details. In this example, the comments of the Word file are not in the PDF.
 
-![Watch the queue](screenshots/progress-en.png)
+![Documents with their results. An open note says that comments are missing from one PDF](screenshots/documents-en.png)
 
-## 7. Find your files
+## 7. Make an e-book
 
-Use **Show in folder** to locate the output. **Clear finished** removes completed entries from the current view. Saved files stay on disk.
+For Word and ODT files, the gear next to the **EPUB** button opens the e-book settings. Choose the title, author, language and cover. Under **Chapters**, every option that splits the book says how many chapters it finds; their names are listed on the right.
 
-![Find your files](screenshots/done-en.png)
+![E-book settings: the cover on the left, the first five of the twelve chapters it found on the right](screenshots/ebook-en.png)
 
-## 8. Performance and privacy
+## 8. Edit PDF pages
 
-The performance preset controls parallel jobs. Compatible Linux hardware can accelerate H.264 encoding. Advanced mode lets you tune concurrency and compression search time. Keeping photo and video location information is off by default.
+**Pages** in a PDF row shows every page. Click to select, drag to move, and use the buttons at the top to rotate or delete. **Add PDF** brings in the pages of another document. **Save as one PDF** writes the result to a new file, **Extract selected** saves only the pages you picked, and **One PDF per page** saves every page on its own.
 
-![Performance and privacy](screenshots/advanced-en.png)
+![The pages of a PDF with fourteen pages. The second and fourth are selected](screenshots/pages-en.png)
 
-## 9. Save a routine
+## 9. Set a size limit
 
-Click **Add profile**. Try JPG for images and MP3 for audio. Select the profile in the toolbar and apply it to the current tab.
+Choose a limit under **Compress** or type your own in MB. This works for images, animated GIFs and scanned PDFs. Not every file can get that small; Pathfinder tells you when it cannot.
 
-![Save a routine](screenshots/profiles-en.png)
+![The Compress menu: buttons for 1, 2 and 5 MB and a field for another size](screenshots/size-en.png)
 
-## 10. Version and support
+## 10. Choose a look
 
-Find the version and license links under About & support. Links open in your browser only when you click them. Leave personal files and paths out of bug reports.
+**Settings → Appearance** has three looks: **Folders**, **Dial** and **Plain**. The change applies at once.
 
-![Version and support](screenshots/about-en.png)
+![The same window in three looks](screenshots/looks-en.png)
+
+## 11. Language, tabs and save location
+
+In the same panel you can change the language, hide the category tabs, and choose whether files are saved next to the original or always in one folder. **Show thumbnails** is off at first; turn it on to get previews of photos and videos.
+
+![Settings: language, appearance, tabs, thumbnails and save location](screenshots/settings-en.png)
+
+## 12. Performance and privacy
+
+The performance level sets how many jobs run at the same time. A suitable graphics card can be used for video encoding. **Advanced mode** lets you set the number of parallel jobs yourself, and how long compression may search. **Keep location and device info** is off at first.
+
+![Settings: performance, graphics card and advanced mode](screenshots/advanced-en.png)
+
+## 13. Save a routine
+
+With **Add profile** you pick a target format for each file type, an optional size limit and a save location. Choose the profile at the top of the window and apply it with one click.
+
+![Two profiles: For my phone and Archive](screenshots/profiles-en.png)
+
+## 14. Version and support
+
+**About & support** shows the version and the licenses. Links open in your browser only when you click them. Leave personal files and file paths out of bug reports.
+
+![Settings: optional components, profiles, and about and support](screenshots/about-en.png)

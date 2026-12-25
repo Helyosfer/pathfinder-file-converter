@@ -112,3 +112,5 @@ HDR deseni (64×32, dört şerit, BT.2020 doğrusal ışık): 26 cd/m² gri (BT.
 | `tenbit_p3.heic` | 32×32 | Düz (200, 100, 50); `-q 95 -b 10 -p chroma=444 --colour_primaries 12 --transfer_characteristic 13 --matrix_coefficients 6` |
 | `gainmap.avif` | 64×48 | Kazanç haritalı, taban SDR: üst yarı 0,9 gri, alt yarı kırmızı/mavi; HDR karşılığında üst yarı 4 kat parlak (BT.2020 PQ). `avifgainmaputil combine gm_sdr.png gm_hdr.png -q 90 --qgain-map 90 --cicp-base 1/13/6 --cicp-alternate 9/16/9` (libavif 1.3.0'ın libxml2'li derlemesi) |
 | `gainmap_hdrbase.avif` | 64×48 | `gainmap.avif`'in tabanı ile karşılığı yer değiştirmiş (taban HDR): `avifgainmaputil swapbase -q 90` |
+
+`crates/pf-office/tests/fixtures/ekitap-ayarsiz.txt`: `crates/pf-office/tests/ebook.rs` içinde üretilen uydurma belgelerden çıkan e-kitapların metin dökümü. `PF_GOLDEN=1 cargo test -p pf-office --test ebook` ile yenilenir.

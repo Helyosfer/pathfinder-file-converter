@@ -30,6 +30,8 @@ pub(crate) struct Tags {
     pub disc: Option<u32>,
     pub disc_total: Option<u32>,
     pub cover: Option<Cover>,
+    /// Kaynakta kapak (ya da başka bir resim) var; taşınabilir olmasa da.
+    pub pictures: bool,
     /// FLAC/Vorbis'te `WAVEFORMATEXTENSIBLE_CHANNEL_MASK`: varsayılan dışı kanal düzeni.
     /// symphonia bu etiketi uygulamaz; `decode` uygular.
     pub channel_mask: Option<u64>,
@@ -119,6 +121,7 @@ impl Tags {
                 _ => {}
             }
         }
+        self.pictures |= !c.visuals.is_empty();
         if self.cover.is_none() {
             let usable = |v: &&symphonia::core::meta::Visual| {
                 !v.data.is_empty()

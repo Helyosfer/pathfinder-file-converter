@@ -17,6 +17,7 @@
 pub(crate) enum Kind {
     Video,
     Audio,
+    Subtitle,
     Other,
 }
 
@@ -93,6 +94,15 @@ impl Probe {
 
     pub fn audios(&self) -> impl Iterator<Item = &Stream> {
         self.streams.iter().filter(|s| s.kind == Kind::Audio)
+    }
+
+    pub fn subtitles(&self) -> impl Iterator<Item = &Stream> {
+        self.streams.iter().filter(|s| s.kind == Kind::Subtitle)
+    }
+
+    /// Kapak resmi var mı.
+    pub fn cover(&self) -> bool {
+        self.streams.iter().any(|s| s.attached_pic)
     }
 }
 
@@ -226,6 +236,8 @@ fn parse_stream(s: &str) -> Option<Stream> {
         (Kind::Video, d)
     } else if let Some(d) = rest.strip_prefix("Audio: ") {
         (Kind::Audio, d)
+    } else if let Some(d) = rest.strip_prefix("Subtitle: ") {
+        (Kind::Subtitle, d)
     } else {
         (Kind::Other, rest)
     };
@@ -293,7 +305,7 @@ fn parse_stream(s: &str) -> Option<Stream> {
                 }
             }
         }
-        Kind::Other => {}
+        Kind::Subtitle | Kind::Other => {}
     }
     Some(st)
 }

@@ -117,6 +117,75 @@ fn multi_page_pdf(pages: usize) -> Vec<u8> {
     pdf.finish()
 }
 
+/// Sayfaları 8×8 gri olan TIFF.
+fn multi_page_tiff(pages: u32) -> Vec<u8> {
+    let mut b = b"II*\0\x08\0\0\0".to_vec();
+    for i in 0..pages {
+        let data = b.len() as u32 + 2 + 9 * 12 + 4;
+        let next = if i + 1 < pages { data + 64 } else { 0 };
+        b.extend(9u16.to_le_bytes());
+        for (tag, value) in [
+            (256u16, 8),
+            (257, 8),
+            (258, 8),
+            (259, 1),
+            (262, 1),
+            (273, data),
+            (277, 1),
+            (278, 8),
+            (279, 64),
+        ] {
+            b.extend(tag.to_le_bytes());
+            b.extend(4u16.to_le_bytes());
+            b.extend(1u32.to_le_bytes());
+            b.extend(value.to_le_bytes());
+        }
+        b.extend(next.to_le_bytes());
+        b.extend([i as u8 * 40; 64]);
+    }
+    b
+}
+
+/// Çok sayfalı TIFF: PDF gibi klasöre çevrilir, küçültme kendi koduyla durur; yarıda donan işin ne
+/// klasörü ne geçici PDF'i kalır.
+#[test]
+fn a_multi_page_tiff_behaves_like_a_pdf() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("faks.tif");
+    fs::write(&src, multi_page_tiff(4)).unwrap();
+    let run = |hook, job: &Job, patience| {
+        let no = AtomicBool::new(false);
+        run_with(
+            cmd(hook),
+            job,
+            &no,
+            &|_| {},
+            Duration::from_millis(patience),
+        )
+    };
+    for to in [Format::Png, Format::Pdf] {
+        let r = run(Some("hang_midway"), &conv(&src, to), 800);
+        assert_eq!(r, Err("timeout".to_string()));
+        assert_eq!(names(d.path()), ["faks.tif"], "{to:?}");
+    }
+    let compress = Job::Compress {
+        src: src.clone(),
+        to: Some(Format::Jpeg),
+        max_bytes: 100,
+        out_dir: None,
+        budget_secs: 1,
+        keep_metadata: false,
+    };
+    assert_eq!(run(None, &compress, 20_000), Err("manyPages".to_string()));
+    match run(None, &conv(&src, Format::Png), 20_000).unwrap() {
+        Reply::Converted(Outcome { files, dir, notes }) => {
+            assert_eq!((files.len(), notes.len()), (4, 0));
+            assert_eq!(dir, Some(d.path().join("faks")));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn converts_in_a_separate_process() {
     let d = tempfile::tempdir().unwrap();
@@ -135,7 +204,8 @@ fn converts_in_a_separate_process() {
         out,
         Reply::Converted(Outcome {
             files: vec![d.path().join("logo.png")],
-            dir: None
+            dir: None,
+            notes: vec![]
         })
     );
     assert_eq!(seen.borrow().last(), Some(&1.0));
@@ -214,6 +284,26 @@ fn a_crashing_worker_is_reported() {
     assert_eq!(names(d.path()), ["logo.svg"]);
 }
 
+/// Belleği tüketen iş bilgisayarı dondurmaz, ne olduğu söylenerek biter.
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn a_worker_that_wants_too_much_memory_says_so() {
+    let d = tempfile::tempdir().unwrap();
+    let src = svg(d.path());
+    let run = |hook| {
+        run_with(
+            cmd(hook),
+            &conv(&src, Format::Png),
+            &AtomicBool::new(false),
+            &|_| {},
+            Duration::from_secs(30),
+        )
+    };
+    assert_eq!(run(Some("memory")), Err("memory".to_string()));
+    assert_eq!(names(d.path()), ["logo.svg"]);
+    assert!(run(None).is_ok());
+}
+
 #[test]
 fn half_written_page_folder_is_removed_after_a_hang() {
     let d = tempfile::tempdir().unwrap();
@@ -256,7 +346,8 @@ fn half_written_page_folder_keeps_a_users_file() {
                 }
             }
         },
-        Duration::from_millis(800),
+        // Yüklü bilgisayarda işçinin klasörü açması bir saniyeyi bulabilir.
+        Duration::from_secs(4),
     );
     assert_eq!(r, Err("timeout".to_string()));
     let dir = placed
@@ -297,7 +388,8 @@ fn output_goes_to_out_dir_and_never_overwrites() {
         r,
         Reply::Converted(Outcome {
             files: vec![out.join("logo (1).png")],
-            dir: None
+            dir: None,
+            notes: vec![]
         })
     );
     assert_eq!(fs::read(out.join("logo.png")).unwrap(), b"eski");
@@ -401,6 +493,22 @@ fn processes_with(needle: &str) -> Vec<String> {
     v
 }
 
+/// Komut satırında `needle` geçen pf-ffmpeg'in kullanabileceği veri belleği (`None`: çalışmıyor).
+#[cfg(target_os = "linux")]
+fn data_limit(needle: &str) -> Option<String> {
+    let read = |p: &Path| fs::read(p).map(|b| String::from_utf8_lossy(&b).replace('\0', " "));
+    let limit = |dir: &Path| {
+        let all = read(&dir.join("limits")).ok()?;
+        let line = all.lines().find(|l| l.starts_with("Max data size"))?;
+        line.split_whitespace().nth(3).map(str::to_owned)
+    };
+    fs::read_dir("/proc").unwrap().flatten().find_map(|e| {
+        let line = read(&e.path().join("cmdline")).ok()?;
+        let own = line.contains(needle) && line.split(' ').next()?.ends_with("pf-ffmpeg");
+        own.then(|| limit(&e.path())).flatten()
+    })
+}
+
 /// Windows'ta açık dosya silinemez: çöken işçinin ffmpeg'i de bitip geçici dosyayı bırakana kadar
 /// beklenir (uygulamada temizlik zaten yeniden denenir). Bitmiyorsa ölüm bağı çalışmıyordur.
 fn wait_closed(_dir: &Path) {
@@ -436,12 +544,18 @@ fn cancelled_video_kills_ffmpeg_and_leaves_nothing() {
     };
     let cancel = AtomicBool::new(false);
     let seen = std::cell::RefCell::new(Vec::new());
+    #[cfg(target_os = "linux")]
+    let limit = std::cell::RefCell::new(None);
     let r = run_with(
         cmd(None),
         &job,
         &cancel,
         &|p| {
             seen.borrow_mut().push(p);
+            #[cfg(target_os = "linux")]
+            if limit.borrow().is_none() {
+                *limit.borrow_mut() = data_limit(&d.path().to_string_lossy());
+            }
             if p > 0.2 {
                 cancel.store(true, Ordering::Relaxed);
             }
@@ -450,6 +564,9 @@ fn cancelled_video_kills_ffmpeg_and_leaves_nothing() {
     );
     assert_eq!(r, Err("cancelled".to_string()), "{:?}", seen.borrow());
     assert!(seen.borrow().iter().any(|p| *p > 0.2 && *p < 0.95));
+    // İşçinin bellek sınırı videoya geçmez: ekran kartı sürücüsü çok yer ayırabilir.
+    #[cfg(target_os = "linux")]
+    assert_eq!(limit.into_inner().as_deref(), Some("unlimited"));
     // ffmpeg ölüm bağıyla ölür (sinyal eşzamansız: kısa bir süre tanınır).
     let needle = d.path().to_string_lossy().into_owned();
     let t = Instant::now();
@@ -486,7 +603,8 @@ fn cancelled_video_kills_ffmpeg_and_leaves_nothing() {
         r,
         Reply::Converted(Outcome {
             files: vec![out.join("klip.mkv")],
-            dir: None
+            dir: None,
+            notes: vec![]
         })
     );
     assert_eq!(last.get(), 1.0);

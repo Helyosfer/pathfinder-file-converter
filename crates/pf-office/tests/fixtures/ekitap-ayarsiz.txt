@@ -1,0 +1,290 @@
+=== yapıştırılmış hikâye: 3 bölüm, uyarı: []
+--- mimetype (stored, 20 bayt)
+application/epub+zip
+--- META-INF/container.xml (deflated, 240 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>
+--- OEBPS/style.css (deflated, 865 bayt)
+body { margin: 0 4%; line-height: 1.5; overflow-wrap: break-word; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; text-align: center; margin: 1.6em 0 1em; page-break-after: avoid; break-after: avoid; }
+p { margin: 0 0 0.6em; }
+p.i { text-indent: 1.4em; margin-bottom: 0; }
+p.gap { margin-top: 1.6em; }
+.c { text-align: center; }
+.r { text-align: right; }
+.sc { font-variant: small-caps; }
+p.l0 { margin-left: 1.4em; } p.l1 { margin-left: 2.8em; } p.l2 { margin-left: 4.2em; } p.l3 { margin-left: 5.6em; }
+img { max-width: 100%; height: auto; }
+table { border-collapse: collapse; margin: 1em auto; }
+td, th { border: 1px solid; padding: 0.3em 0.5em; vertical-align: top; }
+table.w { font-size: 0.8em; }
+table.w td, table.w th { overflow-wrap: anywhere; word-break: break-word; }
+aside { font-size: 0.85em; border-top: 1px solid; margin-top: 2em; padding-top: 0.5em; }
+--- OEBPS/bolum-001.xhtml (deflated, 411 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="und" xml:lang="und"><head><title>Dosya &amp; adı</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<p><img src="img/i0.png" alt="Bir &quot;resim&quot;" style="width:35%"/></p>
+<p class="c">Kayıp Şehrin Işıkları</p>
+</body></html>
+--- OEBPS/bolum-002.xhtml (deflated, 412 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="und" xml:lang="und"><head><title>BÖLÜM 1: Kaçış</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<h1 id="h0">BÖLÜM 1: Kaçış</h1>
+<p>İlk &lt;gün&gt; &amp; gece</p>
+<p class="gap">Sonra</p>
+<p class="c">***</p>
+</body></html>
+--- OEBPS/bolum-003.xhtml (deflated, 323 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="und" xml:lang="und"><head><title>Dosya &amp; adı</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<p>Yeni sayfa, aynı bölüm</p>
+</body></html>
+--- OEBPS/bolum-004.xhtml (deflated, 344 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="und" xml:lang="und"><head><title>Bölüm 2</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<h1 id="h1">Bölüm 2</h1>
+<p class="i">Girintili satır</p>
+</body></html>
+--- OEBPS/bolum-005.xhtml (deflated, 310 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="und" xml:lang="und"><head><title>Dosya &amp; adı</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<p>Sayfa başı</p>
+</body></html>
+--- OEBPS/bolum-006.xhtml (deflated, 345 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="und" xml:lang="und"><head><title>Epilog: Yıllar Sonra</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<h1 id="h2">Epilog: Yıllar Sonra</h1>
+<p>Son</p>
+</body></html>
+--- OEBPS/img/i0.png (stored, 70 bayt)
+ikili 2fc5d69f88820422
+--- OEBPS/nav.xhtml (deflated, 538 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="und" xml:lang="und"><head><title>Contents</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<nav epub:type="toc" id="toc" role="doc-toc"><h1>Contents</h1><ol><li><a href="bolum-002.xhtml#h0">BÖLÜM 1: Kaçış</a></li>
+<li><a href="bolum-004.xhtml#h1">Bölüm 2</a></li>
+<li><a href="bolum-006.xhtml#h2">Epilog: Yıllar Sonra</a></li>
+</ol></nav>
+</body></html>
+--- OEBPS/toc.ncx (deflated, 660 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="urn:uuid:fa6b3a53-32af-876a-afd7-f2db49ded49b"/></head><docTitle><text>Dosya &amp; adı</text></docTitle><navMap>
+<navPoint id="p1" playOrder="1"><navLabel><text>BÖLÜM 1: Kaçış</text></navLabel><content src="bolum-002.xhtml#h0"/></navPoint>
+<navPoint id="p2" playOrder="2"><navLabel><text>Bölüm 2</text></navLabel><content src="bolum-004.xhtml#h1"/></navPoint>
+<navPoint id="p3" playOrder="3"><navLabel><text>Epilog: Yıllar Sonra</text></navLabel><content src="bolum-006.xhtml#h2"/></navPoint>
+</navMap></ncx>
+--- OEBPS/content.opf (deflated, 1378 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="und"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:fa6b3a53-32af-876a-afd7-f2db49ded49b</dc:identifier><dc:title>Dosya &amp; adı</dc:title><dc:language>und</dc:language><meta property="dcterms:modified">ZAMAN</meta><meta name="cover" content="i0"/></metadata>
+<manifest>
+<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+<item id="css" href="style.css" media-type="text/css"/>
+<item id="c0" href="bolum-001.xhtml" media-type="application/xhtml+xml"/>
+<item id="c1" href="bolum-002.xhtml" media-type="application/xhtml+xml"/>
+<item id="c2" href="bolum-003.xhtml" media-type="application/xhtml+xml"/>
+<item id="c3" href="bolum-004.xhtml" media-type="application/xhtml+xml"/>
+<item id="c4" href="bolum-005.xhtml" media-type="application/xhtml+xml"/>
+<item id="c5" href="bolum-006.xhtml" media-type="application/xhtml+xml"/>
+<item id="i0" href="img/i0.png" media-type="image/png" properties="cover-image"/>
+</manifest>
+<spine toc="ncx">
+<itemref idref="c0"/>
+<itemref idref="c1"/>
+<itemref idref="c2"/>
+<itemref idref="c3"/>
+<itemref idref="c4"/>
+<itemref idref="c5"/>
+</spine></package>
+=== biçemli kitap: 2 bölüm, uyarı: [TextBox, HiddenContent, TrackedChanges]
+--- mimetype (stored, 20 bayt)
+application/epub+zip
+--- META-INF/container.xml (deflated, 240 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>
+--- OEBPS/style.css (deflated, 865 bayt)
+body { margin: 0 4%; line-height: 1.5; overflow-wrap: break-word; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; text-align: center; margin: 1.6em 0 1em; page-break-after: avoid; break-after: avoid; }
+p { margin: 0 0 0.6em; }
+p.i { text-indent: 1.4em; margin-bottom: 0; }
+p.gap { margin-top: 1.6em; }
+.c { text-align: center; }
+.r { text-align: right; }
+.sc { font-variant: small-caps; }
+p.l0 { margin-left: 1.4em; } p.l1 { margin-left: 2.8em; } p.l2 { margin-left: 4.2em; } p.l3 { margin-left: 5.6em; }
+img { max-width: 100%; height: auto; }
+table { border-collapse: collapse; margin: 1em auto; }
+td, th { border: 1px solid; padding: 0.3em 0.5em; vertical-align: top; }
+table.w { font-size: 0.8em; }
+table.w td, table.w th { overflow-wrap: anywhere; word-break: break-word; }
+aside { font-size: 0.85em; border-top: 1px solid; margin-top: 2em; padding-top: 0.5em; }
+--- OEBPS/bolum-001.xhtml (deflated, 359 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="tr-TR" xml:lang="tr-TR"><head><title>Kitabın &amp; Adı</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<h1 class="t">Kitabın &amp; Adı</h1>
+<p class="r">ithaf</p>
+</body></html>
+--- OEBPS/bolum-002.xhtml (deflated, 1358 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="tr-TR" xml:lang="tr-TR"><head><title>1. Giriş</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<h1 id="h0">1. Giriş</h1>
+<p>düz <strong>kalın <em>eğik</em></strong><u> altı çizili</u><s> silik</s><sup>2</sup><span class="sc"> küçük</span> İĞNE ILIK<em> biçem</em> ‑­<br/>→kırpılır</p>
+<h2 id="h1">1.1 Alt başlık</h2>
+<p><a href="https://example.com/?a=1&amp;b=2"><u>site</u></a> <a href="bolum-004.xhtml#b0">ileri</a><a>kayıp</a>posta</p>
+<p>Notlu<a epub:type="noteref" role="doc-noteref" id="r1" href="#n1"><sup>1</sup></a> yazı<a epub:type="noteref" role="doc-noteref" id="r2" href="#n2"><sup>2</sup></a></p>
+<h3 id="h2">En alt</h3>
+<table>
+<tr><th colspan="2"><p>İki sütun</p>
+</th><th><p>Tek</p>
+</th></tr>
+<tr><td rowspan="2"><p>Uzun</p>
+</td><td><p>a &amp; b</p>
+</td><td><p>c</p>
+</td></tr>
+<tr><td><p>d</p>
+</td><td><p>e</p>
+</td></tr>
+</table>
+<aside epub:type="footnote" role="doc-footnote" id="n1"><p><a role="doc-backlink" href="#r1">1.</a> açıklama</p>
+<p>ikinci satır</p>
+</aside>
+<aside epub:type="footnote" role="doc-footnote" id="n2"><p><a role="doc-backlink" href="#r2">2.</a> son not</p>
+<p>ikinci satır</p>
+</aside>
+</body></html>
+--- OEBPS/bolum-003.xhtml (deflated, 614 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="tr-TR" xml:lang="tr-TR"><head><title>2. Gelişme</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<h1 id="h3">2. Gelişme</h1>
+<p class="l0">• madde</p>
+<p>Kutulu</p>
+<p>kutu yazısı</p>
+<p>kalan eklenen</p>
+<p><img src="img/i0.png" alt="Bir &quot;resim&quot;" style="width:69%"/></p>
+<p><img src="img/i0.png" alt="Bir &quot;resim&quot;" style="width:1%"/></p>
+<p class="gap" dir="rtl"><ruby>yaz<rt>oku</rt></ruby></p>
+</body></html>
+--- OEBPS/bolum-004.xhtml (deflated, 589 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="tr-TR" xml:lang="tr-TR"><head><title>2.1 Kapanış</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<p><span id="b0"></span>varış</p>
+<h2 id="h4">2.1 Kapanış</h2>
+<p>Bitti<a epub:type="noteref" role="doc-noteref" id="r3" href="#n3"><sup>3</sup></a></p>
+<aside epub:type="footnote" role="doc-footnote" id="n3"><p><a role="doc-backlink" href="#r3">3.</a> başka</p>
+<p>ikinci satır</p>
+</aside>
+</body></html>
+--- OEBPS/img/i0.png (stored, 70 bayt)
+ikili 2fc5d69f88820422
+--- OEBPS/nav.xhtml (deflated, 611 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="tr-TR" xml:lang="tr-TR"><head><title>İçindekiler</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<nav epub:type="toc" id="toc" role="doc-toc"><h1>İçindekiler</h1><ol><li><a href="bolum-002.xhtml#h0">1. Giriş</a><ol><li><a href="bolum-002.xhtml#h1">1.1 Alt başlık</a></li></ol></li>
+<li><a href="bolum-003.xhtml#h3">2. Gelişme</a><ol><li><a href="bolum-004.xhtml#h4">2.1 Kapanış</a></li></ol></li>
+</ol></nav>
+</body></html>
+--- OEBPS/toc.ncx (deflated, 776 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="urn:uuid:07aee8bd-3fab-89f4-ba4a-9ffea8f63020"/></head><docTitle><text>Kitabın &amp; Adı</text></docTitle><navMap>
+<navPoint id="p1" playOrder="1"><navLabel><text>1. Giriş</text></navLabel><content src="bolum-002.xhtml#h0"/></navPoint>
+<navPoint id="p2" playOrder="2"><navLabel><text>1.1 Alt başlık</text></navLabel><content src="bolum-002.xhtml#h1"/></navPoint>
+<navPoint id="p3" playOrder="3"><navLabel><text>2. Gelişme</text></navLabel><content src="bolum-003.xhtml#h3"/></navPoint>
+<navPoint id="p4" playOrder="4"><navLabel><text>2.1 Kapanış</text></navLabel><content src="bolum-004.xhtml#h4"/></navPoint>
+</navMap></ncx>
+--- OEBPS/content.opf (deflated, 1135 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="tr-TR"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:07aee8bd-3fab-89f4-ba4a-9ffea8f63020</dc:identifier><dc:title>Kitabın &amp; Adı</dc:title><dc:language>tr-TR</dc:language><meta property="dcterms:modified">ZAMAN</meta></metadata>
+<manifest>
+<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+<item id="css" href="style.css" media-type="text/css"/>
+<item id="c0" href="bolum-001.xhtml" media-type="application/xhtml+xml"/>
+<item id="c1" href="bolum-002.xhtml" media-type="application/xhtml+xml"/>
+<item id="c2" href="bolum-003.xhtml" media-type="application/xhtml+xml"/>
+<item id="c3" href="bolum-004.xhtml" media-type="application/xhtml+xml"/>
+<item id="i0" href="img/i0.png" media-type="image/png"/>
+</manifest>
+<spine toc="ncx">
+<itemref idref="c0"/>
+<itemref idref="c1"/>
+<itemref idref="c2"/>
+<itemref idref="c3"/>
+</spine></package>
+=== düz yazı: 1 bölüm, uyarı: []
+--- mimetype (stored, 20 bayt)
+application/epub+zip
+--- META-INF/container.xml (deflated, 240 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>
+--- OEBPS/style.css (deflated, 865 bayt)
+body { margin: 0 4%; line-height: 1.5; overflow-wrap: break-word; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; text-align: center; margin: 1.6em 0 1em; page-break-after: avoid; break-after: avoid; }
+p { margin: 0 0 0.6em; }
+p.i { text-indent: 1.4em; margin-bottom: 0; }
+p.gap { margin-top: 1.6em; }
+.c { text-align: center; }
+.r { text-align: right; }
+.sc { font-variant: small-caps; }
+p.l0 { margin-left: 1.4em; } p.l1 { margin-left: 2.8em; } p.l2 { margin-left: 4.2em; } p.l3 { margin-left: 5.6em; }
+img { max-width: 100%; height: auto; }
+table { border-collapse: collapse; margin: 1em auto; }
+td, th { border: 1px solid; padding: 0.3em 0.5em; vertical-align: top; }
+table.w { font-size: 0.8em; }
+table.w td, table.w th { overflow-wrap: anywhere; word-break: break-word; }
+aside { font-size: 0.85em; border-top: 1px solid; margin-top: 2em; padding-top: 0.5em; }
+--- OEBPS/bolum-001.xhtml (deflated, 322 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="und" xml:lang="und"><head><title>—</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<p>Yalnız yazı.</p>
+<p>İkinci satır.</p>
+</body></html>
+--- OEBPS/nav.xhtml (deflated, 402 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="und" xml:lang="und"><head><title>Contents</title><link rel="stylesheet" type="text/css" href="style.css"/></head>
+<body>
+<nav epub:type="toc" id="toc" role="doc-toc"><h1>Contents</h1><ol><li><a href="bolum-001.xhtml">—</a></li></ol></nav>
+</body></html>
+--- OEBPS/toc.ncx (deflated, 372 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="urn:uuid:61acaf84-56cc-8117-b3bc-d45b93f2fe59"/></head><docTitle><text>—</text></docTitle><navMap>
+<navPoint id="p1" playOrder="1"><navLabel><text>—</text></navLabel><content src="bolum-001.xhtml"/></navPoint>
+</navMap></ncx>
+--- OEBPS/content.opf (deflated, 770 bayt)
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="und"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:61acaf84-56cc-8117-b3bc-d45b93f2fe59</dc:identifier><dc:title>—</dc:title><dc:language>und</dc:language><meta property="dcterms:modified">ZAMAN</meta></metadata>
+<manifest>
+<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+<item id="css" href="style.css" media-type="text/css"/>
+<item id="c0" href="bolum-001.xhtml" media-type="application/xhtml+xml"/>
+</manifest>
+<spine toc="ncx">
+<itemref idref="c0"/>
+</spine></package>

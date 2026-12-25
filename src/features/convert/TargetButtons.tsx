@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Format, Suggestion } from '../../lib/ipc';
 import { Button } from '../../ui/Button';
@@ -13,12 +14,15 @@ export function TargetButtons({
   onPick,
   label,
   highlight,
+  attached,
 }: {
   targets: Suggestion[];
   onPick: (t: Suggestion) => void;
   /** Ekran okuyucu için grup adı. */
   label: string;
   highlight?: Format | null;
+  /** Bir hedef düğmesine bitişik ikinci düğme (ör. EPUB'un ayarları). */
+  attached?: Partial<Record<Format, ReactNode>>;
 }) {
   const { t } = useTranslation();
   const shown = targets.filter((s) => s.top || s.format === highlight);
@@ -27,16 +31,18 @@ export function TargetButtons({
   return (
     <div role="group" aria-label={label} className="flex items-center gap-1">
       {shown.map((s) => (
-        <Button
-          key={s.format}
-          variant="target"
-          onClick={() => onPick(s)}
-          aria-current={s.format === highlight ? 'true' : undefined}
-          title={s.format === highlight ? t('profile.highlight') : undefined}
-          className={s.format === highlight ? 'border-accent! bg-accent/15! text-accent-ink!' : ''}
-        >
-          {s.label}
-        </Button>
+        <span key={s.format} className="flex">
+          <Button
+            variant="target"
+            className={attached?.[s.format] ? 'rounded-r-none' : ''}
+            onClick={() => onPick(s)}
+            aria-current={s.format === highlight ? 'true' : undefined}
+            title={s.format === highlight ? t('profile.highlight') : undefined}
+          >
+            {s.label}
+          </Button>
+          {attached?.[s.format]}
+        </span>
       ))}
       {rest.length > 0 && (
         <Dropdown
@@ -63,7 +69,7 @@ export function TargetButtons({
                 key={s.format}
                 role="menuitem"
                 type="button"
-                className="cursor-pointer rounded-md px-2.5 py-1.5 text-center text-[12px] font-semibold tracking-wide text-text-2 outline-none hover:bg-raised hover:text-accent-ink focus-visible:bg-raised focus-visible:text-accent-ink"
+                className="cursor-pointer rounded-md px-2.5 py-1.5 text-center text-[12px] font-semibold tracking-wide text-text-2 outline-none hover:bg-raised hover:text-(--k) focus-visible:bg-raised focus-visible:text-(--k)"
                 onClick={() => {
                   close();
                   onPick(s);

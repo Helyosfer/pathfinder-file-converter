@@ -3,24 +3,31 @@
 
 mod audio;
 mod avif;
+mod clock;
 mod color;
 mod compress;
+mod ebook;
 mod error;
 mod heic;
 mod isobmff;
 pub mod journal;
 mod jxl;
+mod motion;
 mod pdf_in;
 mod pdf_out;
+pub mod pdf_pages;
 mod raster;
 mod svg;
+mod tiff_pages;
 mod tonemap;
 mod video;
+mod webp_anim;
 pub use video::gpu::{
     probe_bundled_gpu, probe_gpu, Gpu, GpuApi, GpuSlot, HwVideo, SlotError, WhenBusy,
 };
 pub use video::thumbnail;
 mod metadata;
+mod office;
 pub mod openh264;
 #[cfg(windows)]
 pub mod win;
@@ -35,7 +42,9 @@ use std::time::{Duration, Instant};
 use pf_core::{detect, is_supported, Format};
 
 pub use compress::{compress, compress_with, CompressOutput, Method};
+pub use ebook::{ebook_cover, ebook_preview, EbookCover, EbookOptions};
 pub use error::ConvertError;
+pub use pf_office::{ChapterLayout, EbookPreview};
 
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -58,6 +67,8 @@ pub struct Options {
     pub h264: Option<Arc<openh264::H264Codec>>,
     /// Ekran kartı doluyken bileşensiz iş ne yapsın (`h264` varsa iş beklemeden CPU'ya geçer).
     pub when_busy: WhenBusy,
+    /// E-kitap ayarları (EPUB'a çevirirken); `None` ise kitabı bütünüyle belge belirler.
+    pub ebook: Option<EbookOptions>,
 }
 
 impl Default for Options {
@@ -71,6 +82,7 @@ impl Default for Options {
             keep_metadata: false,
             h264: None,
             when_busy: WhenBusy::Wait,
+            ebook: None,
         }
     }
 }
@@ -138,6 +150,8 @@ pub struct Output {
     pub files: Vec<PathBuf>,
     /// Çok sayfalı çıktının klasörü; tek dosyada `None`.
     pub dir: Option<PathBuf>,
+    /// Kaynakta olup çıktıda olmayan ya da değişen şeylerin kodları.
+    pub notes: Vec<&'static str>,
 }
 
 /// `src` dosyasını `to` biçimine çevirir. Kaynak biçim her seferinde dosyanın içeriğinden
@@ -213,6 +227,11 @@ fn convert_inner(
         _ if from.kind() == pf_core::Kind::Audio => {
             audio::convert(src, to, ctl, dir, stem, opts.keep_metadata)
         }
+        // E-kitabı her zaman kendi motorumuz yazar.
+        _ if to == Format::Epub => ebook::convert(src, from, opts.ebook.as_ref(), ctl, dir, stem),
+        Format::Docx | Format::Xlsx | Format::Pptx | Format::Odt | Format::Ods => {
+            office::convert(src, from, to, ctl, dir, stem)
+        }
         Format::Pdf => pdf_in::convert(src, to, opts, ctl, dir, stem),
         Format::Svg => {
             let tree = svg::load(src)?;
@@ -222,37 +241,77 @@ fn convert_inner(
                 svg::to_pdf(&tree)?
             } else {
                 let img = svg::render(&tree)?;
-                encode_raster(&img, to, opts, None, ctl)?
+                encode_raster(&img, to, opts, None, ctl, 0.4)?
             };
             finish_single(dir, stem, to, &bytes, ctl)
+        }
+        Format::Tiff => tiff_pages::convert(src, to, opts, ctl, dir, stem),
+        Format::Gif if to == Format::Webp => {
+            let data = std::fs::read(src).map_err(|e| ConvertError::from_read(&e))?;
+            let moving = motion::gif(&data).filter(|g| g.frames > 1);
+            let mut notes = vec![];
+            if let Some(gif) = moving {
+                if webp_anim::fits(&gif) {
+                    let (bytes, whole) = webp_anim::from_gif(&data, &gif, opts.webp_quality, ctl)?;
+                    if !whole {
+                        notes.push("damaged");
+                    }
+                    let out = finish_single(dir, stem, to, &bytes, ctl)?;
+                    return Ok(Output { notes, ..out });
+                }
+                notes.push("animation");
+            }
+            let first = raster::Loaded::plain(raster::decode_bytes(&data)?);
+            single(&first, to, opts, ctl, dir, stem, notes)
         }
         _ => {
             let src_img = raster::load(src, from, opts.keep_metadata)?;
-            ctl.check()?;
-            (ctl.progress)(0.4);
-            let bytes = if to == Format::Pdf {
-                pdf_out::from_raster(&src_img)?
+            // Hedefler hareket taşımaz (hareketli WebP yalnız GIF'ten yapılır).
+            let notes = if src_img.animated {
+                vec!["animation"]
             } else {
-                encode_raster(&src_img.image, to, opts, src_img.exif.as_deref(), ctl)?
+                vec![]
             };
-            finish_single(dir, stem, to, &bytes, ctl)
+            single(&src_img, to, opts, ctl, dir, stem, notes)
         }
     }
+}
+
+/// Tek resimden tek dosya.
+fn single(
+    img: &raster::Loaded,
+    to: Format,
+    opts: &Options,
+    ctl: &Control<'_>,
+    dir: &Path,
+    stem: &std::ffi::OsStr,
+    notes: Vec<&'static str>,
+) -> Result<Output, ConvertError> {
+    ctl.check()?;
+    (ctl.progress)(0.4);
+    let bytes = if to == Format::Pdf {
+        pdf_out::from_raster(img)?
+    } else {
+        encode_raster(&img.image, to, opts, img.exif.as_deref(), ctl, 0.4)?
+    };
+    let out = finish_single(dir, stem, to, &bytes, ctl)?;
+    Ok(Output { notes, ..out })
 }
 
 /// Resmi kodlar. Kodlama tek ve sessiz bir çağrıdır, büyük resimde (özellikle AVIF ve GIF) dakikalar
 /// sürebilir: sürdükçe işin çalıştığı bildirilir. Girdi çözülmüş pikseldir, dosya değil. Süre tavanı
 /// boyuta bağlıdır; ölçülen en yavaş içerikte (saf gürültü) megapiksel başına 2 işlemci-saniye gerekir,
-/// tavan iki çekirdekli yavaş bir bilgisayara da yetecek kadar yüksektir.
+/// tavan iki çekirdekli yavaş bir bilgisayara da yetecek kadar yüksektir. `at`: o andaki ilerleme.
 fn encode_raster(
     img: &image::DynamicImage,
     to: Format,
     opts: &Options,
     exif: Option<&[u8]>,
     ctl: &Control<'_>,
+    at: f32,
 ) -> Result<Vec<u8>, ConvertError> {
     let megapixels = u64::from(img.width()) * u64::from(img.height()) / 1_000_000;
-    ctl.keep_alive(0.4, Duration::from_secs(120 + 20 * megapixels), || {
+    ctl.keep_alive(at, Duration::from_secs(120 + 20 * megapixels), || {
         raster::encode(img, to, opts, exif)
     })
 }
@@ -271,6 +330,7 @@ fn finish_single(
     Ok(Output {
         files: vec![path],
         dir: None,
+        notes: vec![],
     })
 }
 

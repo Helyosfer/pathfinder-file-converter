@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn unsupported_source_has_no_suggestions() {
-        assert!(rank(Docx, |_, _| 0.0).is_empty());
+        assert!(rank(Rtf, |_, _| 0.0).is_empty());
     }
 
     #[test]

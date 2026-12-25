@@ -1,35 +1,35 @@
 import { Thumbnail } from "./Thumbnail";
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, type Format, type Kind, type Suggestion } from '../../lib/ipc';
+import { api, type FileInfo, type Format, type Suggestion } from '../../lib/ipc';
 import { Button } from '../../ui/Button';
-import { AlertIcon, CheckIcon, CloseIcon, FolderIcon, RefreshIcon } from '../../ui/icons';
+import { AlertIcon, CheckIcon, CloseIcon, FolderIcon, PagesIcon, RefreshIcon } from '../../ui/icons';
 import { CompressMenu } from './CompressMenu';
 import { JobProgress } from './JobProgress';
+import { Notes } from './Notes';
 import { baseName, formatSize } from './format';
-import { canCompress, compressTask, isBusy, offersJpg, taskLabel, type Item, type Task } from './store';
+import { EbookButton } from '../ebook/EbookButton';
+import { anyFileFailed, canCompress, compressTask, compressedAs, isBusy, mergedFiles, offersJpg, taskLabel, type Item, type Task } from './store';
 import { TargetButtons } from './TargetButtons';
-
-export const BADGE: Record<Kind, string> = {
-  image: 'bg-k-image/12 text-k-image',
-  video: 'bg-k-video/12 text-k-video',
-  audio: 'bg-k-audio/12 text-k-audio',
-  pdf: 'bg-k-pdf/12 text-k-pdf',
-  document: 'bg-k-doc/12 text-k-doc',
-};
 
 export interface RowActions {
   thumbnails?: boolean;
   onConvert: (path: string, target: Suggestion) => void;
   onCompress: (path: string, maxBytes: number, to?: Format | null) => void;
+  /** PDF: sayfa düzenleyicisini açar. */
+  onPages: (path: string) => void;
   onRetry: (path: string, task: Task) => void;
   onCancel: (id: string) => void;
   onReset: (path: string) => void;
   onRemove: (path: string) => void;
+  /** E-kitap ayarlarını açar. */
+  onEbook: (info: FileInfo) => void;
+  /** Dosya için e-kitap ayarı seçilmiş: EPUB düğmesi de onları kullanır. */
+  isEbookSet: (path: string) => boolean;
 }
 
 /** Dosyanın kendisinden gelen, yeniden denemekle değişmeyecek hatalar: "Tekrar dene" gösterilmez. */
-const FINAL_ERRORS = new Set(['hdr', 'noVideo', 'noAudio', 'highBitDepth', 'encrypted']);
+const FINAL_ERRORS = new Set(['hdr', 'noVideo', 'noAudio', 'highBitDepth', 'encrypted', 'cover', 'changed', 'manyPages', 'animated']);
 
 interface RowProps {
   item: Item;
@@ -45,23 +45,22 @@ export function FileRow({ item, highlight, started, thumbnails, ...act }: RowPro
   const busy = isBusy(job);
 
   return (
-    <li className="group flex min-h-12 items-center gap-3 px-3 py-1.5 hover:bg-raised/40" aria-busy={busy}>
+    <li className="pf-rule group flex min-h-11.5 items-center gap-3 border-t px-3 py-1.5 last:rounded-b-2xl hover:bg-(--k)/6" aria-busy={busy}>
       <Thumbnail enabled={!!thumbnails} info={info}>
       <span
-        className={`flex h-6 w-12 shrink-0 items-center justify-center rounded-md text-[10.5px] font-bold tracking-wider ${
-          info.kind ? BADGE[info.kind] : 'bg-raised text-text-3'
-        }`}
+        className="pf-badge flex h-6 w-12 shrink-0 items-center justify-center rounded-md text-[10.5px] font-bold tracking-wider"
       >
         {info.label ?? '?'}
       </span>
       </Thumbnail>
-      <div className="flex min-w-36 flex-1 items-baseline gap-2">
+      {/* Dar pencerede boyut adın altına iner: düğmelerin yanında ada yer kalsın. */}
+      <div className="flex min-w-36 max-sm:min-w-20 flex-1 items-baseline gap-2 max-sm:flex-col max-sm:items-stretch max-sm:gap-0 max-sm:leading-tight">
         <span className="truncate text-[13.5px] font-medium text-text" title={info.name}>
           {info.name}
         </span>
-        <span className="shrink-0 text-xs text-text-3 tabular-nums">{formatSize(info.size, i18n.language)}</span>
+        <span className="shrink-0 text-xs text-text-2 tabular-nums">{formatSize(info.size, i18n.language)}</span>
         {info.extMismatch && info.label && (
-          <span className="truncate text-xs text-accent-ink" title={t('row.mismatch', { label: info.label })}>
+          <span className="truncate text-xs text-(--k)" title={t('row.mismatch', { label: info.label })}>
             {t('row.mismatch', { label: info.label })}
           </span>
         )}
@@ -108,9 +107,11 @@ function End({ item, highlight, started = false, ...act }: RowProps & RowActions
       const note =
         info.kind === 'pdf'
           ? t('compress.pdfNote')
-          : ct?.op === 'compress' && ct.to
-            ? t('compress.savedAs', { label: ct.label })
-            : undefined;
+          : info.format === 'gif'
+            ? t('compress.gifNote')
+            : ct && compressedAs(info, ct.to) !== info.format
+              ? t('compress.savedAs', { label: ct.label })
+              : undefined;
       return (
         <div className="flex shrink-0 items-center gap-1.5">
           <TargetButtons
@@ -118,9 +119,16 @@ function End({ item, highlight, started = false, ...act }: RowProps & RowActions
             targets={info.targets}
             highlight={highlight}
             onPick={(s) => act.onConvert(info.path, s)}
+            attached={{ epub: <EbookButton chosen={act.isEbookSet(info.path)} onClick={() => act.onEbook(info)} /> }}
           />
           {compressible && (
             <CompressMenu note={note} onPick={(bytes) => act.onCompress(info.path, bytes)} />
+          )}
+          {info.kind === 'pdf' && (
+            <Button variant="ghost" className="h-7 px-2 text-[12px]" title={t('pages.buttonHint')} onClick={() => act.onPages(info.path)}>
+              <PagesIcon />
+              <span className="max-sm:sr-only">{t('pages.button')}</span>
+            </Button>
           )}
         </div>
       );
@@ -133,17 +141,21 @@ function End({ item, highlight, started = false, ...act }: RowProps & RowActions
       // ilk değerle başlar. Arada (ön okuma, palet geçişi) çubuk belirsiz kayar.
       const reported = job.state === 'running' && job.progress > 0;
       const head =
-        job.task.op === 'compress'
-          ? t('row.compressingHead', { limit: size(job.task.maxBytes) })
-          : t('row.runningHead', { label: taskLabel(job.task) });
+        job.task.op === 'pages'
+          ? t('pages.savingHead')
+          : job.task.op === 'compress'
+            ? t('row.compressingHead', { limit: size(job.task.maxBytes) })
+            : t('row.runningHead', { label: taskLabel(job.task) });
       const waitingText = job.waitingForGpu ? t('row.gpuWaiting') : t('row.queued');
       const sentence = job.waitingForGpu
         ? t('row.gpuWaitingHint')
         : !(started || reported)
           ? waitingText
-          : job.task.op === 'compress'
-            ? t('row.compressing', { limit: size(job.task.maxBytes), pct })
-            : t('row.running', { label: taskLabel(job.task), pct });
+          : job.task.op === 'pages'
+            ? t('pages.saving', { pct })
+            : job.task.op === 'compress'
+              ? t('row.compressing', { limit: size(job.task.maxBytes), pct })
+              : t('row.running', { label: taskLabel(job.task), pct });
       return (
         <div className="flex shrink-0 items-center gap-2.5">
           <JobProgress
@@ -169,8 +181,12 @@ function End({ item, highlight, started = false, ...act }: RowProps & RowActions
     }
 
     case 'done': {
-      const { files, dir, compress } = job.result;
+      const { files, dir, compress, notes } = job.result;
       const shown = dir ?? files[0];
+      const merged = mergedFiles(job.task);
+      const isBook = job.task.op === 'convert' && job.task.target.format === 'epub';
+      const ownHint = info.kind === 'document' ? t('row.notesHint') : t('row.notesHintMedia');
+      const hint = job.task.op === 'pages' ? t('pages.notesHint') : isBook ? t('ebook.notesHint') : ownHint;
       let text: string;
       if (compress) {
         text = t('row.compressed', {
@@ -180,6 +196,8 @@ function End({ item, highlight, started = false, ...act }: RowProps & RowActions
         });
       } else if (dir) {
         text = t('row.donePages', { count: files.length, name: baseName(dir) });
+      } else if (merged > 1) {
+        text = t('pages.merged', { count: merged, name: baseName(files[0] ?? '') });
       } else {
         text = t('row.done', { name: baseName(files[0] ?? '') });
       }
@@ -193,6 +211,7 @@ function End({ item, highlight, started = false, ...act }: RowProps & RowActions
               {t(info.kind === 'pdf' ? `compress.pdfMethod.${compress.method}` : `compress.method.${compress.method}`)}
             </span>
           )}
+          {notes && notes.length > 0 && <Notes notes={notes} hint={hint} />}
           {shown && (
             <Button
               variant="secondary"
@@ -255,10 +274,11 @@ function End({ item, highlight, started = false, ...act }: RowProps & RowActions
           </div>
         );
       }
+      const reason = t(`errors.${error}`, { defaultValue: t('errors.internal') });
       return (
         <div className="flex min-w-0 shrink items-center gap-1.5">
           <Status icon={<AlertIcon className="shrink-0" />} tone="danger">
-            {t(`errors.${error}`, { defaultValue: t('errors.internal') })}
+            {anyFileFailed(task, error) ? t('pages.oneFailed', { reason }) : reason}
           </Status>
           {!FINAL_ERRORS.has(error) && (
             <Button variant="secondary" className="h-7 px-2.5 text-xs" onClick={() => act.onRetry(info.path, task)}>

@@ -7,6 +7,8 @@ license.workspace = true
 
 [dependencies]
 pf-core.workspace = true
+# Word ve Excel belgelerini başka program olmadan çevirme.
+pf-office.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 # Bütün dönüştürücüler programın içine derlenir; kullanıcının ayrıca bir şey kurması gerekmez.
@@ -94,6 +96,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_Storage_FileSystem",
@@ -104,5 +107,7 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 moxcms = "0.8"
+# Denemelerin Word belgelerini kurmak ve e-kitabı açmak için; pf-office üzerinden zaten ağaçta.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile.workspace = true
 pdf-writer = "0.12"

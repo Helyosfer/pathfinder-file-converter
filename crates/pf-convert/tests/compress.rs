@@ -272,6 +272,22 @@ fn already_small_writes_nothing() {
     assert_eq!(files_in(d.path()), ["kucuk.jpg"]);
 }
 
+/// "Küçült" bir dosyayı büyütmez: kendi biçiminde yazılamayan (TIFF …) da olsa, biçim istenmedikçe
+/// sınırın altındakine dokunulmaz.
+#[test]
+fn a_small_file_of_another_kind_is_left_alone_too() {
+    let d = tempfile::tempdir().unwrap();
+    let img = DynamicImage::ImageRgb8(photo(120, 90));
+    let bytes = encode(&img, ImageFormat::Tiff);
+    let src = put(d.path(), "a.tif", &bytes);
+    let size = bytes.len() as u64;
+    assert_eq!(run(&src, None, size, None), Err(ConvertError::AlreadySmall));
+    assert_eq!(files_in(d.path()), ["a.tif"]);
+    let o = run(&src, None, size / 2, None).unwrap();
+    assert!(o.after <= size / 2 && o.file.extension().unwrap() == "jpg");
+    assert!(run(&src, Some(Format::Jpeg), size, None).is_ok());
+}
+
 #[test]
 fn small_source_can_still_change_format() {
     let d = tempfile::tempdir().unwrap();
@@ -453,12 +469,15 @@ fn unsupported_targets_and_sources() {
         run(&src, Some(Format::Gif), 1_000, None),
         Err(ConvertError::Unsupported)
     );
-    // GIF okunabilir ama kendi biçiminde küçültülemez; `to` ile çevrilebilir.
+    // Hareketsiz GIF kendi biçiminde küçültülmez, JPG olur (hareketlisi: `tests/motion.rs`).
     let gif = encode(&DynamicImage::ImageRgb8(photo(200, 150)), ImageFormat::Gif);
     let g = put(d.path(), "b.gif", &gif);
-    assert_eq!(run(&g, None, 1_000, None), Err(ConvertError::Unsupported));
-    let o = run(&g, Some(Format::Jpeg), gif.len() as u64, None).unwrap();
-    check_output(&o, gif.len() as u64, Format::Jpeg);
+    for (to, limit) in [
+        (Some(Format::Jpeg), gif.len() as u64),
+        (None, gif.len() as u64 / 2),
+    ] {
+        check_output(&run(&g, to, limit, None).unwrap(), limit, Format::Jpeg);
+    }
     let svg = put(
         d.path(),
         "c.svg",

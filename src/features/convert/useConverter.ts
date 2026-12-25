@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
-import { api, type Format, type JobEvent, type Kind, type Profile, type Suggestion } from '../../lib/ipc';
+import { api, type EbookOptions, type Format, type JobEvent, type Kind, type Profile, type Suggestion } from '../../lib/ipc';
 import {
   canCompress,
   inTab,
@@ -14,6 +14,9 @@ import {
   type Outcome,
   type Task,
 } from './store';
+
+/** Dosya için seçilmiş e-kitap ayarları, varsa. */
+type Books = (path: string) => EbookOptions | undefined;
 
 let seq = 0;
 const newId = () => `job-${Date.now().toString(36)}-${(seq++).toString(36)}`;
@@ -52,10 +55,14 @@ export function useConverter(outDir: string | null, limit = 1) {
     const out = outRef.current;
     const job: Promise<Outcome> =
       task.op === 'convert'
-        ? api.convert(id, path, task.target.format, out, onEvent)
-        : api
-            .compress(id, path, task.maxBytes, task.to, out, onProgress)
-            .then((r) => ({ files: [r.file], dir: null, compress: r }));
+        ? task.ebook
+          ? api.createEbook(id, path, task.ebook, out, onEvent)
+          : api.convert(id, path, task.target.format, out, onEvent)
+        : task.op === 'pages'
+          ? api.pdfSave(id, task.sources, task.stamps, task.pages, task.mode, out, onProgress)
+          : api
+              .compress(id, path, task.maxBytes, task.to, out, onProgress)
+              .then((r) => ({ files: [r.file], dir: null, compress: r }));
     job
       .then((result) => dispatch({ type: 'done', id, result }))
       .catch((e: unknown) => {
@@ -64,18 +71,29 @@ export function useConverter(outDir: string | null, limit = 1) {
       });
   }, []);
 
-  const convert = useCallback((path: string, target: Suggestion) => run(path, { op: 'convert', target }), [run]);
+  const createEbook = useCallback(
+    (path: string, target: Suggestion, ebook: EbookOptions) => run(path, { op: 'convert', target, ebook }),
+    [run],
+  );
+  const convert = useCallback(
+    (path: string, target: Suggestion, books: Books) => {
+      const ebook = target.format === 'epub' ? books(path) : undefined;
+      if (ebook) createEbook(path, target, ebook);
+      else run(path, { op: 'convert', target });
+    },
+    [run, createEbook],
+  );
 
   /** Türdeki boştaki bütün dosyaları aynı hedefe dönüştürür. */
   const convertAll = useCallback(
-    (kind: Kind, target: Suggestion, tab: Tab) => {
+    (kind: Kind, target: Suggestion, tab: Tab, books: Books) => {
       for (const it of inTab(itemsRef.current, tab)) {
         if (it.info.kind !== kind || !isPending(it)) continue;
         const own = it.info.targets.find((t) => t.format === target.format);
-        if (own) run(it.info.path, { op: 'convert', target: own });
+        if (own) convert(it.info.path, own, books);
       }
     },
-    [run],
+    [convert],
   );
 
   const compress = useCallback(
@@ -97,10 +115,13 @@ export function useConverter(outDir: string | null, limit = 1) {
   );
 
   const applyProfile = useCallback(
-    (profile: Profile, tab: Tab) => {
-      for (const { path, task } of profilePlan(inTab(itemsRef.current, tab), profile)) run(path, task);
+    (profile: Profile, tab: Tab, books: Books) => {
+      for (const { path, task } of profilePlan(inTab(itemsRef.current, tab), profile)) {
+        if (task.op === 'convert') convert(path, task.target, books);
+        else run(path, task);
+      }
     },
-    [run],
+    [run, convert],
   );
 
   const cancel = useCallback((id: string) => {
@@ -129,6 +150,7 @@ export function useConverter(outDir: string | null, limit = 1) {
     started,
     addPaths,
     convert,
+    createEbook,
     convertAll,
     compress,
     compressAll,

@@ -76,6 +76,7 @@ pub(crate) fn convert(
         return Ok(Output {
             files: vec![path],
             dir: None,
+            notes: vec![],
         });
     }
 
@@ -93,5 +94,6 @@ pub(crate) fn convert(
     Ok(Output {
         files,
         dir: Some(dir),
+        notes: vec![],
     })
 }

@@ -10,6 +10,7 @@ import type { Openh264 } from '../components/openh264';
 import { isWindows } from '../../lib/platform';
 import { formatSize, MB, parseMb } from '../convert/format';
 import { incompatibleImageTarget } from '../convert/store';
+import { LookPicker } from './LookPicker';
 import { ScanSummary } from './ScanSummary';
 import { compressSecondsFor, formatLabel, jobsFor, KINDS, newProfile, PROFILE_TARGETS, shortPath } from './settings';
 
@@ -139,6 +140,10 @@ export function SettingsPanel({
               ]}
               onChange={(language) => save((s) => ({ ...s, language }))}
             />
+          </Group>
+
+          <Group title={t('settings.look.title')}>
+            <LookPicker value={settings.look} onChange={(look) => save((s) => ({ ...s, look }))} />
           </Group>
 
           <Group

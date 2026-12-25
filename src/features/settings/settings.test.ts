@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import formats from '../../../crates/pf-core/src/format.rs?raw';
+import matrix from '../../../crates/pf-core/src/matrix.rs?raw';
 import { parseMb } from '../convert/format';
-import { defaultSettings, jobsFor, needsFirstRun, resolveOutDir, shortPath } from './settings';
+import { defaultSettings, jobsFor, KINDS, needsFirstRun, PROFILE_TARGETS, resolveOutDir, shortPath } from './settings';
 
 describe('settings', () => {
   it('jobs per level follow the contract formula', () => {
@@ -25,6 +27,15 @@ describe('settings', () => {
     expect(resolveOutDir({ ...s, outputDir: '/out', profiles: [p], activeProfile: 'p' })).toBe('/profile');
     expect(resolveOutDir({ ...s, outputDir: '/out', profiles: [{ ...p, outputDir: null }], activeProfile: 'p' })).toBe('/out');
     expect(resolveOutDir({ ...s, activeProfile: 'gone' })).toBeNull();
+  });
+
+  it('offers in profiles only what some file of that kind can be converted to', () => {
+    const kinds = [...formats.matchAll(/^ +([\w |]+) => Kind::(\w+),$/gm)].map(([, names, kind]) => ({ names: names.split(' | '), kind: kind.toLowerCase() }));
+    const targets = (kind: string) =>
+      [...matrix.matchAll(/\(\s*(\w+),\s*&\[([^\]]+)\]/g)]
+        .filter(([, from]) => kinds.find((k) => k.names.includes(from))?.kind === kind)
+        .flatMap(([, , row]) => [...row.matchAll(/\((\w+), \d+\)/g)].map(([, to]) => to.toLowerCase()));
+    for (const kind of KINDS) expect(targets(kind), kind).toEqual(expect.arrayContaining(PROFILE_TARGETS[kind]));
   });
 
   it('shortens long folder paths', () => {

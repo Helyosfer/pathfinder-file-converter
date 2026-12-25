@@ -41,13 +41,15 @@ pub enum Format {
     Docx,
     Doc,
     Odt,
+    Ods,
     Rtf,
     Pptx,
     Xlsx,
+    Epub,
 }
 
 impl Format {
-    pub const ALL: [Format; 28] = [
+    pub const ALL: [Format; 30] = [
         Format::Png,
         Format::Jpeg,
         Format::Webp,
@@ -73,9 +75,11 @@ impl Format {
         Format::Docx,
         Format::Doc,
         Format::Odt,
+        Format::Ods,
         Format::Rtf,
         Format::Pptx,
         Format::Xlsx,
+        Format::Epub,
     ];
 
     pub fn kind(self) -> Kind {
@@ -85,7 +89,7 @@ impl Format {
             Pdf => Kind::Pdf,
             Mp4 | Mov | Mkv | Webm | Avi => Kind::Video,
             Mp3 | Wav | Flac | Ogg | M4a => Kind::Audio,
-            Docx | Doc | Odt | Rtf | Pptx | Xlsx => Kind::Document,
+            Docx | Doc | Odt | Ods | Rtf | Pptx | Xlsx | Epub => Kind::Document,
         }
     }
 
@@ -118,9 +122,11 @@ impl Format {
             Docx => "docx",
             Doc => "doc",
             Odt => "odt",
+            Ods => "ods",
             Rtf => "rtf",
             Pptx => "pptx",
             Xlsx => "xlsx",
+            Epub => "epub",
         }
     }
 
@@ -153,9 +159,11 @@ impl Format {
             Docx => "DOCX",
             Doc => "DOC",
             Odt => "ODT",
+            Ods => "ODS",
             Rtf => "RTF",
             Pptx => "PPTX",
             Xlsx => "XLSX",
+            Epub => "EPUB",
         }
     }
 
@@ -187,12 +195,16 @@ impl Format {
             "flac" => Flac,
             "ogg" | "oga" | "opus" => Ogg,
             "m4a" | "aac" => M4a,
-            "docx" => Docx,
+            // Office'in şablonları (`dotx` …) ve makrolu hâlleri (`docm` …) aynı belgedir.
+            "docx" | "docm" | "dotx" | "dotm" => Docx,
             "doc" => Doc,
-            "odt" => Odt,
+            // Şablonlar (`ott`, `ots`) ve tek parça XML hâlleri (`fodt`, `fods`) de aynı belgedir.
+            "odt" | "ott" | "fodt" => Odt,
+            "ods" | "ots" | "fods" => Ods,
             "rtf" => Rtf,
-            "pptx" => Pptx,
-            "xlsx" => Xlsx,
+            "pptx" | "pptm" | "ppsx" | "ppsm" | "potx" | "potm" => Pptx,
+            "xlsx" | "xlsm" | "xltx" | "xltm" => Xlsx,
+            "epub" => Epub,
             _ => return None,
         };
         Some(f)
@@ -219,6 +231,14 @@ mod tests {
         assert_eq!(Format::from_ext("mka"), Some(Format::Mkv));
         assert_eq!(Format::from_ext("weba"), Some(Format::Webm));
         assert_eq!(Format::from_ext("M4V"), Some(Format::Mp4));
+        for e in ["ppsx", "pptm", "PPSM"] {
+            assert_eq!(Format::from_ext(e), Some(Format::Pptx), "{e}");
+        }
+        assert_eq!(Format::from_ext("XLTM"), Some(Format::Xlsx));
+        // İkili çalışma kitabını okuyamıyoruz.
+        assert_eq!(Format::from_ext("xlsb"), None);
+        assert_eq!(Format::from_ext("ott"), Some(Format::Odt));
+        assert_eq!(Format::from_ext("FODS"), Some(Format::Ods));
     }
 
     #[test]

@@ -12,7 +12,7 @@ use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageReader, Limits, RgbImage, RgbaImage};
 use pf_core::Format;
 
-use crate::{avif, color, heic, jxl, metadata, ConvertError, Options};
+use crate::{avif, color, heic, jxl, metadata, motion, ConvertError, Options};
 
 /// Çözülmüş resim için ayrılabilecek en çok bellek. Bunu aşan resimler (ör. 16000×16000 RGBA)
 /// makineyi kilitlemek yerine "çok büyük" hatası verir.
@@ -32,6 +32,21 @@ pub(crate) struct Loaded {
     pub photo: bool,
     /// Kaynağın EXIF'i, yalnızca metadata korunacaksa ([`crate::metadata::prepare`]: yön 1).
     pub exif: Option<Vec<u8>>,
+    /// Kaynak hareketli; `image` onun ilk karesidir.
+    pub animated: bool,
+}
+
+impl Loaded {
+    /// Yalnızca pikseller: kayıpsız gömülür ve yazılır.
+    pub(crate) fn plain(image: DynamicImage) -> Self {
+        Loaded {
+            image,
+            jpeg: None,
+            photo: false,
+            exif: None,
+            animated: false,
+        }
+    }
 }
 
 pub(crate) struct JpegPassthrough {
@@ -43,6 +58,7 @@ pub(crate) struct JpegPassthrough {
 /// okunmaz ve PDF'e gömülecek JPEG'den de atılır.
 pub(crate) fn load(path: &Path, from: Format, keep_metadata: bool) -> Result<Loaded, ConvertError> {
     let bytes = std::fs::read(path).map_err(|e| ConvertError::from_read(&e))?;
+    let animated = motion::animated(&bytes, from);
     let heif_exif = || {
         if keep_metadata {
             metadata::heif(&bytes)
@@ -52,56 +68,32 @@ pub(crate) fn load(path: &Path, from: Format, keep_metadata: bool) -> Result<Loa
     };
     if from == Format::Avif {
         return Ok(Loaded {
-            image: avif::decode(&bytes)?,
-            jpeg: None,
-            photo: false,
             exif: heif_exif(),
+            animated,
+            ..Loaded::plain(avif::decode(&bytes)?)
         });
     }
     if from == Format::Jxl {
-        let (image, exif) = jxl::decode(&bytes, keep_metadata)?;
+        let (image, exif, animated) = jxl::decode(&bytes, keep_metadata)?;
         return Ok(Loaded {
-            image,
-            jpeg: None,
-            photo: false,
             exif,
+            animated,
+            ..Loaded::plain(image)
         });
     }
     if from == Format::Heic {
         let d = heic::decode(&bytes)?;
         return Ok(Loaded {
-            image: color::to_srgb(d.image, d.icc.as_deref()),
-            jpeg: None,
             photo: true,
             exif: heif_exif(),
+            animated,
+            ..Loaded::plain(color::to_srgb(d.image, d.icc.as_deref()))
         });
     }
 
-    let mut reader = ImageReader::new(Cursor::new(&bytes))
-        .with_guessed_format()
-        .map_err(|_| ConvertError::Read)?;
-    let mut limits = Limits::default();
-    limits.max_alloc = Some(MAX_ALLOC);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(map_decode)?;
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let icc = decoder.icc_profile().ok().flatten();
-    let exif = if keep_metadata {
-        decoder
-            .exif_metadata()
-            .ok()
-            .flatten()
-            .and_then(metadata::prepare)
-    } else {
-        None
-    };
-    let mut image = DynamicImage::from_decoder(decoder).map_err(map_decode)?;
-    image.apply_orientation(orientation);
-    let wide_gamut = color::needs_conversion(icc.as_deref());
-    let image = color::to_srgb(image, icc.as_deref());
-
+    let d = decode_with(&bytes, keep_metadata)?;
     // Profili sRGB olmayan JPEG yeniden kodlanır: PDF'e olduğu gibi gömülse renkleri kayardı.
-    let jpeg = (from == Format::Jpeg && orientation == Orientation::NoTransforms && !wide_gamut)
+    let jpeg = (from == Format::Jpeg && d.as_stored)
         .then(|| jpeg_components(&bytes))
         .flatten()
         .and_then(|n| match n {
@@ -118,10 +110,57 @@ pub(crate) fn load(path: &Path, from: Format, keep_metadata: bool) -> Result<Loa
             picture_only(&bytes).map(|bytes| JpegPassthrough { bytes, gray })
         });
     Ok(Loaded {
-        image,
+        image: d.image,
         jpeg,
         photo: from == Format::Jpeg,
+        exif: d.exif,
+        animated,
+    })
+}
+
+/// `image`'in çözdüğü resim, yönü ve renkleri düzeltilmiş.
+struct Decoded {
+    image: DynamicImage,
+    exif: Option<Vec<u8>>,
+    /// Ne döndürüldü ne rengi çevrildi.
+    as_stored: bool,
+}
+
+/// [`load`]'un `image` ile çözülen biçimlerdeki pikselleri.
+pub(crate) fn decode_bytes(bytes: &[u8]) -> Result<DynamicImage, ConvertError> {
+    decode_with(bytes, false).map(|d| d.image)
+}
+
+fn decode_with(bytes: &[u8], keep_metadata: bool) -> Result<Decoded, ConvertError> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| ConvertError::Read)?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_ALLOC);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(map_decode)?;
+    // Yukarıdaki sınır yalnız çözücünün kendi arabelleklerini bağlar; çözülen resmin boyuna burada bakılır.
+    if decoder.total_bytes() > MAX_ALLOC {
+        return Err(ConvertError::TooLarge);
+    }
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let icc = decoder.icc_profile().ok().flatten();
+    let exif = if keep_metadata {
+        decoder
+            .exif_metadata()
+            .ok()
+            .flatten()
+            .and_then(metadata::prepare)
+    } else {
+        None
+    };
+    let mut image = DynamicImage::from_decoder(decoder).map_err(map_decode)?;
+    image.apply_orientation(orientation);
+    let wide_gamut = color::needs_conversion(icc.as_deref());
+    Ok(Decoded {
+        image: color::to_srgb(image, icc.as_deref()),
         exif,
+        as_stored: orientation == Orientation::NoTransforms && !wide_gamut,
     })
 }
 
@@ -424,6 +463,47 @@ mod tests {
         );
         // İşaret yerine veri.
         assert_eq!(picture_only(&[0xFF, 0xD8, 0x00, 0x00]), None);
+    }
+
+    /// Birkaç yüz bayttan 3,6 GB piksele açılan resim (60000×60000, 1 bit) belleğe açılmadan reddedilir.
+    #[test]
+    fn a_picture_bigger_than_the_memory_limit_is_refused() {
+        fn chunk(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+            let named = [kind, body].concat();
+            let crc = named.iter().fold(!0u32, |mut c, b| {
+                c ^= u32::from(*b);
+                for _ in 0..8 {
+                    c = c >> 1 ^ (0xEDB8_8320 & (c & 1).wrapping_neg());
+                }
+                c
+            });
+            [
+                &(body.len() as u32).to_be_bytes()[..],
+                &named,
+                &(!crc).to_be_bytes(),
+            ]
+            .concat()
+        }
+        let png = |side: u32| {
+            let side = side.to_be_bytes();
+            let head = [&side[..], &side, &[1, 0, 0, 0, 0]].concat();
+            [
+                b"\x89PNG\r\n\x1a\n".to_vec(),
+                chunk(b"IHDR", &head),
+                chunk(b"IDAT", &[0x78, 0x9C]),
+                chunk(b"IEND", &[]),
+            ]
+            .concat()
+        };
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("dev.png");
+        let open = |side| {
+            std::fs::write(&p, png(side)).unwrap();
+            load(&p, Format::Png, false).err()
+        };
+        assert_eq!(open(60_000), Some(ConvertError::TooLarge));
+        // Sınırın altındaki resim okunmaya çalışılır (bu dosyanın verisi eksiktir).
+        assert_eq!(open(300), Some(ConvertError::Decode));
     }
 
     #[test]

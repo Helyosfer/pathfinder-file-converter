@@ -8,22 +8,38 @@
 //! sözlüğü (yazar, üretici, tarihler), XMP, uygulama verisi (`PieceInfo`, `LastModified`) ve gömülü
 //! JPEG'lerin EXIF/XMP/yorum bölümleri. Koruma açıkken hepsi aynen kalır.
 
-use lopdf::{Document, LoadOptions, Object, ObjectId, SaveOptions, Stream};
+use lopdf::{Document, LoadOptions, Object, ObjectId, SaveOptions, Stream, StringFormat};
 use rayon::prelude::*;
 
 use crate::{Control, ConvertError};
 
 /// Tek bir akışın açılabileceği en büyük boyut (sıkıştırma bombasına karşı).
-pub(super) const MAX_STREAM: usize = 512 * 1024 * 1024;
+pub(crate) const MAX_STREAM: usize = 512 * 1024 * 1024;
 
 /// Belgeyi okur. Şifreli belge `Encrypted`, dijital imzalı belge `Signed` (yeniden yazmak
 /// imzayı geçersiz kılar), okunamayan ya da sayfasız belge `Decode`.
 pub(super) fn load(data: &[u8]) -> Result<Document, ConvertError> {
+    let doc = open(data)?;
+    let pages = doc.get_pages();
+    // Sayfa ağacı sözlük olmayan (bozuk, eksik) sayfaya başvuruyorsa yazılacak belge de bozuk
+    // olurdu: dokunulmaz.
+    if pages.is_empty() || pages.values().any(|&id| !page_ok(&doc, id)) {
+        return Err(ConvertError::Decode);
+    }
+    if signed(&doc) {
+        return Err(ConvertError::Signed);
+    }
+    Ok(doc)
+}
+
+/// Belgeyi yalnızca okur (sayfa ve imza denetimi yok). Şifreli belge `Encrypted`, okunamayan `Decode`.
+/// Hasarlı belgede okunamayan tek tek nesneler kurtarılmaya çalışılır (`rescue`).
+pub(crate) fn open(data: &[u8]) -> Result<Document, ConvertError> {
     let opts = LoadOptions {
         max_decompressed_size: Some(MAX_STREAM),
         ..LoadOptions::default()
     };
-    let doc = match Document::load_mem_with_options(data, opts) {
+    let doc = match Document::load_mem_with_options(data, opts.clone()) {
         Ok(d) => d,
         Err(
             lopdf::Error::Decryption(_)
@@ -38,16 +54,21 @@ pub(super) fn load(data: &[u8]) -> Result<Document, ConvertError> {
     if doc.trailer.has(b"Encrypt") || doc.was_encrypted() {
         return Err(ConvertError::Encrypted);
     }
-    let pages = doc.get_pages();
-    // Sayfa ağacı sözlük olmayan (bozuk, eksik) sayfaya başvuruyorsa yazılacak belge de bozuk
-    // olurdu: dokunulmaz.
-    if pages.is_empty() || pages.values().any(|&id| !page_ok(&doc, id)) {
-        return Err(ConvertError::Decode);
-    }
-    if signed(&doc) {
-        return Err(ConvertError::Signed);
-    }
+    let mut doc = super::rescue::rescue(doc, data, opts);
+    doc.objects.values_mut().for_each(hex_long_strings);
     Ok(doc)
+}
+
+/// `lopdf`, içinde kaçış isteyen bayt (ters bölü, ayraç) olan dizgiyi karesel sürede yazar: 2 KB'lık
+/// dosyadan açılan uzun bir dizgi yarım dakika sürdü. Uzun dizgi onaltılık yazılır, değeri değişmez.
+fn hex_long_strings(o: &mut Object) {
+    match o {
+        Object::String(s, f) if s.len() > 4096 => *f = StringFormat::Hexadecimal,
+        Object::Array(a) => a.iter_mut().for_each(hex_long_strings),
+        Object::Dictionary(d) => d.iter_mut().for_each(|(_, v)| hex_long_strings(v)),
+        Object::Stream(s) => s.dict.iter_mut().for_each(|(_, v)| hex_long_strings(v)),
+        _ => {}
+    }
 }
 
 /// Sayfa sözlük mü ve içerik akışlarının hepsi okunabildi mi. Hasarlı belgede okuyucunun
@@ -112,7 +133,7 @@ fn signed(doc: &Document) -> bool {
 /// Adobe renk dönüşümü işareti korunur). PDF'te resmin renk uzayı sözlükteki `/ColorSpace`'tir.
 /// Başvurusu kalmayan nesneler (XMP akışları) silinir. Sayfa, metin, yazı tipi, yer imi, bağlantı,
 /// form ve renk tanımlarına (`/OutputIntents`) dokunulmaz.
-pub(super) fn strip_metadata(doc: &mut Document) {
+pub(crate) fn strip_metadata(doc: &mut Document) {
     doc.trailer.remove(b"Info");
     for o in doc.objects.values_mut() {
         let dict = match o {
@@ -345,7 +366,7 @@ fn repack(s: &Stream) -> Option<Repacked> {
 
 /// zlib biçiminde sıkıştırır. libdeflate'in en güçlü düzeyi (12) küçük akışlarda; büyük
 /// akışlarda süre için 9 ve 6 (12, MB başına ~0,1–0,3 sn sürer).
-pub(super) fn deflate(data: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn deflate(data: &[u8]) -> Option<Vec<u8>> {
     let level = match data.len() {
         0..=4_000_000 => 12,
         4_000_001..=32_000_000 => 9,
@@ -394,6 +415,29 @@ mod tests {
         let c = chunks(&[5, 5, 5, 20, 1], |&x| x, 10);
         assert_eq!(c, vec![vec![5, 5], vec![5], vec![20], vec![1]]);
         assert!(chunks::<u8>(&[], |_| 1, 10).is_empty());
+    }
+
+    #[test]
+    fn long_strings_are_written_in_hex() {
+        let (short, long) = (vec![b'('; 40], vec![b'\\'; 5000]);
+        let mut doc = Document::new();
+        let list = vec![
+            Object::string_literal(short.clone()),
+            Object::string_literal(long.clone()),
+        ];
+        let id = doc.add_object(lopdf::dictionary! { "K" => list });
+        doc.trailer.set("Root", id);
+        let mut file = vec![];
+        doc.save_to(&mut file).unwrap();
+        let doc = open(&file).unwrap();
+        let list = doc.get_dictionary(id).unwrap().get(b"K").unwrap();
+        assert_eq!(
+            list.as_array().unwrap()[..],
+            [
+                Object::String(short, StringFormat::Literal),
+                Object::String(long, StringFormat::Hexadecimal)
+            ]
+        );
     }
 
     #[test]

@@ -79,18 +79,29 @@ pub fn detect_bytes(buf: &[u8], ext: Option<&str>) -> Result<Detected, DetectErr
         return Err(DetectError::Empty);
     }
     let by_ext = ext.and_then(Format::from_ext);
-    let by_content = heif_brand(buf)
-        .or_else(|| matroska_doctype(buf))
-        .or_else(|| infer::get(buf).and_then(|t| from_mime(t.mime_type(), by_ext)));
+    let by_content = match open_document(buf) {
+        Some(kind) => kind,
+        None => heif_brand(buf)
+            .or_else(|| matroska_doctype(buf))
+            .or_else(|| tiff(buf))
+            .or_else(|| infer::get(buf).and_then(|t| from_mime(t.mime_type(), by_ext))),
+    };
     let format = match by_content {
         Some(f) => f,
         None if looks_like_svg(buf) => Format::Svg,
+        None if late_pdf_header(buf, by_ext) => Format::Pdf,
         None => return Err(DetectError::Unknown),
     };
     Ok(Detected {
         format,
         ext_mismatch: ext.is_some_and(|_| by_ext != Some(format)),
     })
+}
+
+/// Başlığının önünde fazladan bayt olan PDF: okuyucular başlığı ilk 1024 baytta arar. PDF'ten söz
+/// eden bir metin dosyası karışmasın diye uzantı da `pdf` olmalı.
+fn late_pdf_header(buf: &[u8], by_ext: Option<Format>) -> bool {
+    by_ext == Some(Format::Pdf) && buf[..buf.len().min(1024)].windows(5).any(|w| w == b"%PDF-")
 }
 
 /// `by_ext`, içeriğin tek başına ayırt edemediği durumlarda (genel ZIP ya da OLE kabı,
@@ -129,17 +140,60 @@ fn from_mime(mime: &str, by_ext: Option<Format>) -> Option<Format> {
         "application/vnd.oasis.opendocument.text" => Odt,
         "application/msword" => Doc,
         "application/rtf" => Rtf,
+        "application/epub+zip" => Epub,
         "application/zip" => match by_ext {
-            Some(f @ (Docx | Pptx | Xlsx | Odt)) => f,
+            Some(f @ (Docx | Pptx | Xlsx | Odt | Ods)) => f,
             _ => return None,
         },
         "application/x-ole-storage" => match by_ext {
-            Some(Doc) => Doc,
+            // Parolalı Word, Excel ve PowerPoint belgesi ZIP değil OLE kabıdır; çevirirken söylenir.
+            Some(f @ (Doc | Docx | Pptx | Xlsx)) => f,
             _ => return None,
         },
         _ => return None,
     };
     Some(f)
+}
+
+/// OpenDocument türünü kendisi yazar: pakette ilk dosya sıkıştırılmamış `mimetype`tır, tek parça
+/// XML belgede kök öğenin `office:mimetype` özniteliği. Türü yazılı ama okuyamadığımız (sunum,
+/// çizim, ana belge …) belgede iç değer `None`.
+fn open_document(buf: &[u8]) -> Option<Option<Format>> {
+    let word = |at: usize| {
+        Some(usize::from(u16::from_le_bytes([
+            *buf.get(at)?,
+            buf[at + 1],
+        ])))
+    };
+    let flat;
+    let kind: &[u8] = if buf.starts_with(b"PK\x03\x04") && buf.len() > 30 {
+        let from = 30 + word(26)? + word(28)?;
+        let named = buf[30..].starts_with(b"mimetype") && word(26)? == 8 && word(8)? == 0;
+        // Paket küçükse ardından gelen ZIP başlığı da okunur; tür onda biter.
+        let rest = buf.get(from..).filter(|_| named)?;
+        &rest[..rest.iter().position(|b| *b == b'P').unwrap_or(rest.len())]
+    } else {
+        flat = String::from_utf8_lossy(&buf[..buf.len().min(16 * 1024)]);
+        let at = flat.find("<office:document")?;
+        // Kökün önünde yalnız bildirim ve yorum olabilir.
+        let head = flat[..at].trim_start_matches('\u{feff}').trim_start();
+        let tags = || head.match_indices('<').map(|(i, _)| &head[i + 1..]);
+        if !head.is_empty() && !head.starts_with('<') || tags().any(|t| !t.starts_with(['?', '!']))
+        {
+            return None;
+        }
+        let tag = flat[at..].split('>').next()?;
+        let value = tag.split_once("office:mimetype=")?.1;
+        value.split(['"', '\'']).nth(1)?.as_bytes()
+    };
+    let kind = kind
+        .trim_ascii()
+        .strip_prefix(b"application/vnd.oasis.opendocument.")?;
+    Some(match kind {
+        b"text" | b"text-template" | b"text-web" => Some(Format::Odt),
+        b"spreadsheet" | b"spreadsheet-template" => Some(Format::Ods),
+        _ => None,
+    })
 }
 
 /// HEIF ailesi `ftyp` kutusundaki markalardan tanınır. `infer` yalnızca ana marka `heic`/`heix`
@@ -166,6 +220,13 @@ fn heif_brand(buf: &[u8]) -> Option<Format> {
         }
     }
     avif.then_some(Format::Avif)
+}
+
+/// `infer` 9. baytı `C` ya da 10. baytı `R` olan TIFF'i tanımaz (Canon CR2'nin ikisi birden öyledir);
+/// taramalarda görüntü verisi çoğunlukla tam orada başlar, yaklaşık 130 dosyadan birinde denk gelir.
+fn tiff(buf: &[u8]) -> Option<Format> {
+    let magic = buf.starts_with(b"II*\0") || buf.starts_with(b"MM\0*");
+    (magic && buf.get(8..10).is_some_and(|b| b != b"CR")).then_some(Format::Tiff)
 }
 
 /// Matroska ve WebM aynı kaptır (EBML); ayrımı başlıktaki `DocType` öğesi yapar. `infer`
@@ -277,6 +338,20 @@ mod tests {
     const PDF: &[u8] = b"%PDF-1.7\n";
 
     #[test]
+    fn tiff_is_known_whatever_byte_its_picture_starts_with() {
+        for rest in [*b"\x43\x00", *b"\x00\x52", *b"\x26\xa0"] {
+            for magic in [*b"II*\0", *b"MM\0*"] {
+                let buf = [&magic[..], &[0, 1, 0, 0], &rest, &[0; 20]].concat();
+                let d = detect_bytes(&buf, Some("tif")).unwrap();
+                assert_eq!((d.format, d.ext_mismatch), (Format::Tiff, false));
+            }
+        }
+        // Canon'un ham fotoğrafı TIFF değildir.
+        let cr2 = [b"II*\0\x10\0\0\0CR\x02\0".as_slice(), &[0; 20]].concat();
+        assert_eq!(detect_bytes(&cr2, Some("cr2")), Err(DetectError::Unknown));
+    }
+
+    #[test]
     fn content_wins_over_extension() {
         let d = detect_bytes(PNG, Some("jpg")).unwrap();
         assert_eq!(d.format, Format::Png);
@@ -327,6 +402,15 @@ mod tests {
     }
 
     #[test]
+    fn a_pdf_header_may_come_a_little_late() {
+        let late = b"onceki satir\n%PDF-1.4\n";
+        assert_eq!(detect_bytes(late, Some("pdf")).unwrap().format, Format::Pdf);
+        assert_eq!(detect_bytes(late, Some("txt")), Err(DetectError::Unknown));
+        let far = [&[b' '; 1100][..], PDF].concat();
+        assert_eq!(detect_bytes(&far, Some("pdf")), Err(DetectError::Unknown));
+    }
+
+    #[test]
     fn plain_text_and_garbage_are_unknown() {
         assert_eq!(
             detect_bytes(b"hello", Some("png")),
@@ -340,10 +424,158 @@ mod tests {
         assert_eq!(detect_bytes(b"", Some("png")), Err(DetectError::Empty));
     }
 
+    /// Parolalı belge "bilinmeyen dosya" sayılmaz; parolalı olduğunu çeviren kod söyler.
+    #[test]
+    fn a_locked_office_file_is_still_an_office_file() {
+        let mut ole = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+        ole.resize(4096, 0);
+        for (ext, format) in OFFICE.into_iter().chain([("doc", Format::Doc)]) {
+            assert_eq!(detect_bytes(&ole, Some(ext)).unwrap().format, format);
+        }
+        assert_eq!(detect_bytes(&ole, Some("msi")), Err(DetectError::Unknown));
+    }
+
+    /// Belgeler, şablonlar ve makrolu hâlleri.
+    const OFFICE: [(&str, Format); 14] = [
+        ("docx", Format::Docx),
+        ("docm", Format::Docx),
+        ("dotx", Format::Docx),
+        ("dotm", Format::Docx),
+        ("xlsx", Format::Xlsx),
+        ("xlsm", Format::Xlsx),
+        ("xltx", Format::Xlsx),
+        ("xltm", Format::Xlsx),
+        ("pptx", Format::Pptx),
+        ("pptm", Format::Pptx),
+        ("ppsx", Format::Pptx),
+        ("ppsm", Format::Pptx),
+        ("potx", Format::Pptx),
+        ("potm", Format::Pptx),
+    ];
+
+    /// Pakette asıl parçanın yeri serbesttir: özellikler, küçük resim ya da klasör kaydı ondan önce
+    /// gelebilir.
+    #[test]
+    fn office_files_are_known_whatever_the_order_of_their_parts() {
+        fn zip(names: &[&str]) -> Vec<u8> {
+            let mut b = vec![];
+            for n in names {
+                b.extend(b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0");
+                b.extend(4u32.to_le_bytes());
+                b.extend(4u32.to_le_bytes());
+                b.extend((n.len() as u16).to_le_bytes());
+                b.extend([0; 2]);
+                b.extend(n.as_bytes());
+                b.extend(b"<a/>");
+            }
+            b
+        }
+        for (ext, format) in OFFICE {
+            let main = match format {
+                Format::Docx => "word/document.xml",
+                Format::Xlsx => "xl/workbook.xml",
+                _ => "ppt/presentation.xml",
+            };
+            for before in [
+                &["_rels/.rels"][..],
+                &["_rels/.rels", "docProps/app.xml", "docProps/core.xml"],
+                &["_rels/.rels", "docProps/thumbnail.jpeg"],
+                &["_rels/.rels", "customXml/item1.xml"],
+                &["_rels/", "_rels/.rels"],
+            ] {
+                let names = [&["[Content_Types].xml"], before, &[main]].concat();
+                let found = detect_bytes(&zip(&names), Some(ext));
+                let want = Detected {
+                    format,
+                    ext_mismatch: false,
+                };
+                assert_eq!(found, Ok(want), "{ext}: {names:?}");
+            }
+        }
+    }
+
     #[test]
     fn generic_zip_needs_office_extension() {
         let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
         assert_eq!(detect_bytes(zip, Some("zip")), Err(DetectError::Unknown));
+    }
+
+    /// İlk dosyası `mimetype` olan paket; `extra` ZIP başlığının ek alanı.
+    fn odf(kind: &str, extra: usize) -> Vec<u8> {
+        let body = format!("application/vnd.oasis.opendocument.{kind}");
+        let mut b = b"PK\x03\x04\x14\0\0\0\0\0".to_vec();
+        b.extend([0; 8]);
+        b.extend((body.len() as u32).to_le_bytes());
+        b.extend((body.len() as u32).to_le_bytes());
+        b.extend(8u16.to_le_bytes());
+        b.extend((extra as u16).to_le_bytes());
+        b.extend(b"mimetype");
+        b.extend(vec![0xAA; extra]);
+        b.extend(body.bytes());
+        b.extend(b"PK\x03\x04\x14\0\0\0\x08\0");
+        b
+    }
+
+    #[test]
+    fn open_documents_name_their_type() {
+        for extra in [0, 28] {
+            for (kind, ext, f) in [
+                ("text", "odt", Format::Odt),
+                ("text-template", "ott", Format::Odt),
+                ("spreadsheet", "ods", Format::Ods),
+                ("spreadsheet-template", "ots", Format::Ods),
+            ] {
+                let d = detect_bytes(&odf(kind, extra), Some(ext)).unwrap();
+                assert_eq!((d.format, d.ext_mismatch), (f, false), "{kind}");
+            }
+        }
+        // Tür içerikten gelir; uzantı yalnız uyuşmazlığı belirler.
+        let d = detect_bytes(&odf("spreadsheet", 0), Some("odt")).unwrap();
+        assert_eq!((d.format, d.ext_mismatch), (Format::Ods, true));
+        // Sunum, çizim ve başka dosyaları çağıran ana belge metin belgesi sanılmaz.
+        for kind in ["presentation", "graphics", "text-master", "base", ""] {
+            for ext in ["odt", "ods", "odm"] {
+                let r = detect_bytes(&odf(kind, 0), Some(ext));
+                assert_eq!(r, Err(DetectError::Unknown), "{kind}");
+            }
+        }
+        // `mimetype` ilk dosya değilse karar uzantınındır.
+        let zip = b"PK\x03\x04\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+        assert_eq!(detect_bytes(zip, Some("ods")).unwrap().format, Format::Ods);
+        let full = odf("text", 5);
+        for n in 1..full.len() {
+            let _ = detect_bytes(&full[..n], Some("odt"));
+        }
+    }
+
+    #[test]
+    fn flat_open_documents() {
+        let flat = |head: &str, kind: &str| {
+            format!("{head}<office:document xmlns:office=\"o\" office:version=\"1.3\" office:mimetype=\"application/vnd.oasis.opendocument.{kind}\"><office:body/></office:document>")
+        };
+        for head in ["", "\u{feff}", "<?xml version=\"1.0\"?>\n<!-- not -->"] {
+            for (kind, ext, f) in [
+                ("text", "fodt", Format::Odt),
+                ("spreadsheet", "fods", Format::Ods),
+            ] {
+                let d = detect_bytes(flat(head, kind).as_bytes(), Some(ext)).unwrap();
+                assert_eq!((d.format, d.ext_mismatch), (f, false), "{head}{kind}");
+            }
+        }
+        for bad in [
+            flat("", "presentation"),
+            flat("<svgx/>", "text"),
+            flat("merhaba ", "text"),
+            "<office:document office:mimetype=\"".into(),
+            "<office:document office:mimetype=".into(),
+            "<office:document/>".into(),
+        ] {
+            assert_eq!(
+                detect_bytes(bad.as_bytes(), Some("fodt")),
+                Err(DetectError::Unknown),
+                "{bad}"
+            );
+        }
     }
 
     fn ftyp(major: &[u8; 4], compatible: &[&[u8; 4]]) -> Vec<u8> {

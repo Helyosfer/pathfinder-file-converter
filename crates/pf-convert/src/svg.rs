@@ -25,6 +25,10 @@ fn fontdb() -> Arc<usvg::fontdb::Database> {
 
 pub(crate) fn load(path: &Path) -> Result<usvg::Tree, ConvertError> {
     let data = std::fs::read(path).map_err(|e| ConvertError::from_read(&e))?;
+    parse(&data)
+}
+
+pub(crate) fn parse(data: &[u8]) -> Result<usvg::Tree, ConvertError> {
     let opts = usvg::Options {
         // Dış dosyalara başvuran `<image href="...">` öğeleri çözülmez: dönüştürülen bir SVG
         // diskteki başka dosyaları okutamaz. Gömülü (data:) resimler çalışır.
@@ -36,7 +40,7 @@ pub(crate) fn load(path: &Path) -> Result<usvg::Tree, ConvertError> {
         fontdb: fontdb(),
         ..Default::default()
     };
-    usvg::Tree::from_data(&data, &opts).map_err(|_| ConvertError::Decode)
+    usvg::Tree::from_data(data, &opts).map_err(|_| ConvertError::Decode)
 }
 
 pub(crate) fn render(tree: &usvg::Tree) -> Result<DynamicImage, ConvertError> {
@@ -49,6 +53,23 @@ pub(crate) fn render(tree: &usvg::Tree) -> Result<DynamicImage, ConvertError> {
     } else {
         1.0
     };
+    draw(tree, scale)
+}
+
+/// Verilen boya sığan en büyük hâliyle çizer.
+pub(crate) fn render_within(
+    tree: &usvg::Tree,
+    (w, h): (u32, u32),
+) -> Result<DynamicImage, ConvertError> {
+    let size = tree.size();
+    draw(
+        tree,
+        (w as f32 / size.width()).min(h as f32 / size.height()),
+    )
+}
+
+fn draw(tree: &usvg::Tree, scale: f32) -> Result<DynamicImage, ConvertError> {
+    let size = tree.size();
     let w = (size.width() * scale).round().max(1.0) as u32;
     let h = (size.height() * scale).round().max(1.0) as u32;
     let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or(ConvertError::TooLarge)?;

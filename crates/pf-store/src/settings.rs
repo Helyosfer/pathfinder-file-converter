@@ -21,6 +21,8 @@ const MIN_JOBS: u32 = 1;
 /// Küçültme arama süresi sınırları (saniye).
 const MIN_COMPRESS_SECONDS: u32 = 1;
 const MAX_COMPRESS_SECONDS: u32 = 120;
+/// Yazar adının en çok harfi.
+const MAX_AUTHOR: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -44,11 +46,20 @@ pub struct Settings {
     /// önce yazılmış dosyalarda yoktur (kapalı).
     pub keep_metadata: bool,
     pub hide_category_tabs: bool,
+    /// Arayüzün görünüşü. Bu alandan önce yazılmış dosyalarda yoktur (varsayılana döner).
+    pub look: Look,
     pub thumbnails: bool,
     /// İsteğe bağlı OpenH264 bileşeni (Cisco ikilisi) dönüşümlerde kullanılsın mı. Varsayılan
     /// kapalı; bu alandan önce yazılmış dosyalarda yoktur (kapalı). Yalnızca kullanıcı açar:
     /// bileşeni kendisi indirip kurunca ya da anahtarla. Hiçbir zaman kendiliğinden açılmaz.
     pub openh264_enabled: bool,
+    /// E-kitap ayarlarına son yazılan yazar; sonraki kitapta hazır gelir. Boş metin, kişinin belgeden
+    /// gelen adı sildiğini söyler: o ad yeniden önerilmez. Bu alandan önce yazılmış dosyalarda yoktur.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "text_or_none"
+    )]
+    pub ebook_author: Option<String>,
     pub profiles: Vec<Profile>,
     /// `Profile::id`.
     pub active_profile: Option<String>,
@@ -66,8 +77,10 @@ impl Default for Settings {
             advanced: false,
             keep_metadata: false,
             hide_category_tabs: false,
+            look: Look::Folder,
             thumbnails: false,
             openh264_enabled: false,
+            ebook_author: None,
             profiles: Vec::new(),
             active_profile: None,
         }
@@ -155,6 +168,27 @@ impl<'de> Deserialize<'de> for HwVideo {
     }
 }
 
+/// Arayüzün görünüşü.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    #[default]
+    Folder,
+    Dial,
+    Plain,
+}
+
+/// [`HwVideo`] gibi: tanınmayan değer bütün dosyayı geçersiz kılmaz.
+impl<'de> Deserialize<'de> for Look {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match serde_json::Value::deserialize(d)?.as_str() {
+            Some("dial") => Look::Dial,
+            Some("plain") => Look::Plain,
+            _ => Look::Folder,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
@@ -217,6 +251,10 @@ impl Settings {
         self.version = VERSION;
         self.language = self.language.filter(|l| l == "tr" || l == "en");
         self.output_dir = absolute_dir(self.output_dir);
+        self.ebook_author = self.ebook_author.map(|a| {
+            let line = a.split_whitespace().collect::<Vec<_>>().join(" ");
+            line.chars().take(MAX_AUTHOR).collect()
+        });
 
         let p = &mut self.perf;
         p.jobs = p
@@ -249,6 +287,14 @@ impl Settings {
         }
         self
     }
+}
+
+/// [`HwVideo`] gibi: metin olmayan değer bütün dosyayı geçersiz kılmaz.
+fn text_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(t) => Some(t),
+        _ => None,
+    })
 }
 
 /// Yalnızca mutlak yollar kabul edilir; boş ya da göreli yol `None` olur.
@@ -357,6 +403,7 @@ mod tests {
                 "advanced": false,
                 "keepMetadata": false,
                 "hideCategoryTabs": false,
+                "look": "folder",
                 "thumbnails": false,
                 "openh264Enabled": false,
                 "profiles": [{
@@ -370,6 +417,54 @@ mod tests {
         // Dosyada türler sabit sırayla.
         let text = serde_json::to_string(&v["profiles"][0]["targets"]).unwrap();
         assert_eq!(text, r#"{"image":"jpeg","pdf":"png"}"#);
+    }
+
+    #[test]
+    fn look_is_remembered_and_unknown_looks_fall_back() {
+        let read = |look: &str| {
+            let text = format!(r#"{{"version":1,"language":"tr","look":{look}}}"#);
+            serde_json::from_str::<Settings>(&text).unwrap()
+        };
+        assert_eq!(read(r#""dial""#).look, Look::Dial);
+        assert_eq!(read(r#""plain""#).look, Look::Plain);
+        for odd in [r#""neon""#, "null", "7"] {
+            let s = read(odd);
+            assert_eq!((s.look, s.language.as_deref()), (Look::Folder, Some("tr")));
+        }
+        assert_eq!(serde_json::to_value(Look::Dial).unwrap(), "dial");
+    }
+
+    #[test]
+    fn the_ebook_author_is_remembered() {
+        let d = tempfile::tempdir().unwrap();
+        // Eski dosya: alan yok, öteki ayarlar korunur ve alan boşken dosyaya yazılmaz.
+        let old = br#"{"version":1,"language":"tr","advanced":true}"#;
+        fs::write(d.path().join(FILE_NAME), old).unwrap();
+        let mut s = Settings::load(d.path(), 8);
+        assert_eq!((s.ebook_author.clone(), s.advanced), (None, true));
+        assert!(!serde_json::to_string(&s).unwrap().contains("ebookAuthor"));
+
+        for (typed, kept) in [
+            ("  Ayşe \n  Öz ", "Ayşe Öz"),
+            ("", ""),
+            (&"ş".repeat(300), &"ş".repeat(200)),
+        ] {
+            s.ebook_author = Some(typed.into());
+            let v = s.clone().validated(8);
+            assert_eq!(serde_json::to_value(&v).unwrap()["ebookAuthor"], kept);
+            v.save(d.path()).unwrap();
+            assert_eq!(
+                Settings::load(d.path(), 8).ebook_author.as_deref(),
+                Some(kept)
+            );
+        }
+        // Bozuk değer yalnız bu alanı düşürür.
+        for odd in ["7", "null", "[\"a\"]"] {
+            let text = format!(r#"{{"version":1,"language":"en","ebookAuthor":{odd}}}"#);
+            fs::write(d.path().join(FILE_NAME), text).unwrap();
+            let s = Settings::load(d.path(), 8);
+            assert_eq!((s.ebook_author, s.language.as_deref()), (None, Some("en")));
+        }
     }
 
     #[test]

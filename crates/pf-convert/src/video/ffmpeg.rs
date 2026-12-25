@@ -33,6 +33,9 @@ const BIN: &str = "pf-ffmpeg";
 /// Standart hatadan saklanan en çok bayt (sonu tutulur; hata iletileri sondadır).
 const STDERR_KEEP: usize = 64 * 1024;
 
+/// `Stdout::Capture`'da toplanan en çok bayt (en büyüğü, PNG olarak alınan TIFF sayfası).
+const CAPTURE_KEEP: u64 = 256 << 20;
+
 /// ffmpeg'in yolu.
 pub(crate) fn locate() -> Result<PathBuf, ConvertError> {
     #[cfg(debug_assertions)]
@@ -90,6 +93,10 @@ pub(crate) struct Done {
     pub out_time_us: Option<i64>,
     /// Son ilerleme bloğundaki video karesi sayısı.
     pub frames: Option<i64>,
+    /// Çözülemeyen altyazı satırı atlandı: ffmpeg bunu hata iletisiyle söyler ama başarıyla çıkar.
+    pub subtitles_lost: bool,
+    /// ffmpeg başarıyla çıktı ama hata da yazdı: kaynağın bir bölümünü okuyamamış olabilir.
+    pub complained: bool,
 }
 
 /// Bir ilerleme bloğu (`-progress`), `progress=…` satırıyla biter.
@@ -118,6 +125,11 @@ impl<'a> Reporter<'a> {
     /// İptal bayrağı ve ilerleme (`probe` gibi bildirmeyen çağrılar için).
     pub(crate) fn control(&self) -> &Control<'a> {
         self.ctl
+    }
+
+    /// Son bildirilen ilerleme.
+    pub(crate) fn last(&self) -> f32 {
+        f32::from_bits(self.last.load(Ordering::Relaxed))
     }
 
     pub(crate) fn restart(&self) {
@@ -156,8 +168,8 @@ pub(crate) fn run(bin: &Path, job: Job<'_>, rep: &Reporter<'_>) -> Result<Done, 
     let child = guard.0.as_mut().expect("süreç var");
 
     if let (Some(data), Some(mut stdin)) = (job.stdin, child.stdin.take()) {
-        // Küçük veri (GIF paleti): boru tamponuna sığar. ffmpeg erken çıkarsa yazma hatası
-        // önemsizdir; sonucu çıkış kodu söyler.
+        // GIF paleti ya da TIFF. ffmpeg erken çıkarsa yazma hatası önemsizdir; sonucu çıkış kodu
+        // söyler.
         let data = data.to_vec();
         std::thread::spawn(move || {
             let _ = stdin.write_all(&data);
@@ -191,7 +203,7 @@ pub(crate) fn run(bin: &Path, job: Job<'_>, rep: &Reporter<'_>) -> Result<Done, 
         }
         Stdout::Capture => {
             let mut v = Vec::new();
-            let _ = stdout.take(16 << 20).read_to_end(&mut v);
+            let _ = stdout.take(CAPTURE_KEEP).read_to_end(&mut v);
             v
         }
     });
@@ -235,16 +247,16 @@ pub(crate) fn run(bin: &Path, job: Job<'_>, rep: &Reporter<'_>) -> Result<Done, 
         // Yalnızca geliştirirken: ffmpeg'in komutu ve iletileri.
         eprintln!("ffmpeg {:?}\n{}", job.args, String::from_utf8_lossy(&err));
     }
+    let err = String::from_utf8_lossy(&err);
     if !status.success() {
-        return Err(classify_with(
-            &String::from_utf8_lossy(&err),
-            job.h264.is_some(),
-        ));
+        return Err(classify_with(&err, job.h264.is_some()));
     }
     Ok(Done {
         stdout: captured,
         out_time_us: last_block.out_time_us,
         frames: last_block.frame,
+        subtitles_lost: err.to_ascii_lowercase().contains("coding subtitles"),
+        complained: !err.trim().is_empty(),
     })
 }
 
@@ -410,10 +422,14 @@ fn die_with_parent(cmd: &mut Command, keep: Option<i32>) {
     use std::os::unix::process::CommandExt;
     let parent = rustix::process::getpid();
     // SAFETY: `fork` ile `exec` arasında yalnızca sinyal-güvenli sistem çağrıları yapılır
-    // (prctl, getppid, fcntl); bellek ayrılmaz.
+    // (prctl, prlimit, getppid, fcntl); bellek ayrılmaz.
     unsafe {
         cmd.pre_exec(move || {
             rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL))?;
+            // İşçinin bellek sınırı burada kalkar.
+            let mut data = rustix::process::getrlimit(rustix::process::Resource::Data);
+            data.current = data.maximum;
+            rustix::process::setrlimit(rustix::process::Resource::Data, data)?;
             // Üst süreç prctl'den önce ölmüşse sinyal hiç gelmez: hemen çık.
             if rustix::process::getppid() != Some(parent) {
                 return Err(std::io::Error::from_raw_os_error(3)); // ESRCH

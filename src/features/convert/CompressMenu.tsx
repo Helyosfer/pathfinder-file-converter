@@ -35,11 +35,13 @@ export function CompressMenu({
           aria-expanded={p.open}
           aria-haspopup="dialog"
           onClick={p.toggle}
+          title={t('compress.button')}
           className={`${bulk ? 'h-7 px-2.5 text-[12px]' : 'h-7 px-2 text-[12px]'} ${p.open ? 'bg-raised text-text' : ''}`}
         >
           <ShrinkIcon />
-          {t('compress.button')}
-          {bulk && <ChevronIcon className={`transition-transform ${p.open ? 'rotate-180' : ''}`} />}
+          {/* Dar pencerede satır taşmasın: yalnız simge görünür. */}
+          <span className="max-sm:sr-only">{t('compress.button')}</span>
+          {bulk && <ChevronIcon className={`transition-transform max-sm:hidden ${p.open ? 'rotate-180' : ''}`} />}
         </Button>
       )}
     >
@@ -83,7 +85,7 @@ export function CompressMenu({
                     setText(e.target.value);
                     setBad(false);
                   }}
-                  className={`h-8 w-full rounded-md border bg-bg pr-9 pl-2.5 text-sm text-text outline-none placeholder:text-text-3 focus:border-accent ${
+                  className={`h-8 w-full rounded-md border bg-bg pr-8 pl-2.5 text-sm text-text outline-none placeholder:text-text-3 focus:border-accent ${
                     bad ? 'border-danger' : 'border-line-2'
                   }`}
                 />

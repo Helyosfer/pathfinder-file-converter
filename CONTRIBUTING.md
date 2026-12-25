@@ -7,9 +7,9 @@ Thank you for your interest in contributing to Pathfinder! This project is maint
 Before proposing or implementing changes, keep these invariants in mind:
 
 1. **Local by design:** Never add telemetry, crash reporting, background update checks, or remote fonts. The only network code is the optional component download (`src-tauri/src/components/net.rs`): it runs in the separate `--pf-component` process, only after the user confirms, and only against the pinned host. Do not use HTTP client crates (`reqwest`, `ureq`, `hyper`, etc.) anywhere else; a test enforces this. Never bundle or mirror Cisco's OpenH264 binary.
-2. **Bundled converters:** Users must never be asked to install FFmpeg, LAME, or external CLI tools.
+2. **Bundled converters:** Users must never be asked to install FFmpeg, LAME, an office program, or external CLI tools.
 3. **Source safety:** Never modify input files, never overwrite existing outputs, and always clean up partial temporary files on failure, timeout, or cancellation.
-4. **Worker isolation:** Untrusted file decoding/encoding runs inside `--pf-worker` subprocesses, never directly inside the main UI process.
+4. **Worker isolation:** Untrusted file decoding/encoding runs in a subprocess (`--pf-worker`, or `pf-ffmpeg` alone for thumbnails), never directly inside the main UI process.
 5. **Privacy in errors:** Error codes sent to the UI must never include local file paths or file contents.
 6. **Bilingual UI:** Every user-facing string must be updated in both `src/i18n/en.json` and `src/i18n/tr.json`.
 
