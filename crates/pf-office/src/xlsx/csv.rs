@@ -28,6 +28,8 @@ fn within(data: &[u8], locale: Locale, mut room: usize) -> Result<CsvOutput, Off
     let sep = match locale {
         Locale::En => ',',
         Locale::Tr => ';',
+        Locale::Other(r) if r.list == r.marks.0 => ';',
+        Locale::Other(r) => r.list,
     };
     for r in wb.sheets.iter().filter(|r| !r.chart) {
         if r.hidden {
@@ -101,20 +103,41 @@ fn plain(wb: &Workbook, c: &super::Cell, l: Locale) -> String {
         Value::Bool(b) => boolean(*b, l).into(),
         Value::Number(v) => {
             let code = wb.styles.code(c.style, l);
-            numfmt::is_date(code)
-                .then(|| numfmt::iso(*v, code, wb.date1904))
+            numfmt::is_date(&code)
+                .then(|| numfmt::iso(*v, &code, wb.date1904))
                 .flatten()
                 .unwrap_or_else(|| numfmt::precise(*v, l))
         }
     }
 }
 
+/// Excel'in o dildeki değerleri; listede olmayan dillerde İngilizcesini yazar.
 pub(crate) fn boolean(b: bool, l: Locale) -> &'static str {
-    match (l, b) {
-        (Locale::En, true) => "TRUE",
-        (Locale::En, false) => "FALSE",
-        (Locale::Tr, true) => "DOĞRU",
-        (Locale::Tr, false) => "YANLIŞ",
+    let (yes, no) = match l {
+        Locale::En => ("TRUE", "FALSE"),
+        Locale::Tr => ("DOĞRU", "YANLIŞ"),
+        Locale::Other(r) => match r.name.split('-').next().unwrap_or("") {
+            "cs" | "sk" => ("PRAVDA", "NEPRAVDA"),
+            "da" => ("SAND", "FALSK"),
+            "de" => ("WAHR", "FALSCH"),
+            "es" => ("VERDADERO", "FALSO"),
+            "fi" => ("TOSI", "EPÄTOSI"),
+            "fr" => ("VRAI", "FAUX"),
+            "hu" => ("IGAZ", "HAMIS"),
+            "it" => ("VERO", "FALSO"),
+            "nb" | "nn" => ("SANN", "USANN"),
+            "nl" => ("WAAR", "ONWAAR"),
+            "pl" => ("PRAWDA", "FAŁSZ"),
+            "pt" => ("VERDADEIRO", "FALSO"),
+            "ru" => ("ИСТИНА", "ЛОЖЬ"),
+            "sv" => ("SANT", "FALSKT"),
+            _ => ("TRUE", "FALSE"),
+        },
+    };
+    if b {
+        yes
+    } else {
+        no
     }
 }
 
@@ -132,6 +155,33 @@ fn field(out: &mut String, s: &str, sep: char) {
 mod tests {
     use super::*;
     use crate::xlsx::kit;
+
+    #[test]
+    fn fields_are_separated_as_the_region_expects() {
+        let row = r#"<sheetData><row r="1"><c r="A1"><v>1234.5</v></c><c r="B1" t="b"><v>1</v></c></row></sheetData>"#;
+        let book = kit::book(row, "", "");
+        for (region, line) in [
+            ("en-US", "1234.5,TRUE"),
+            ("en-GB", "1234.5,TRUE"),
+            ("tr-TR", "1234,5;DOĞRU"),
+            ("de-DE", "1234,5;WAHR"),
+            ("fr-FR", "1234,5;VRAI"),
+            ("sv-SE", "1234,5;SANT"),
+            // Excel'in değerleri çevirmediği dil.
+            ("el-GR", "1234,5;TRUE"),
+            ("ja-JP", "1234.5,TRUE"),
+            // Windows burada ikisine de virgül der; alanlar yine de karışmaz.
+            ("en-ZA", "1234,5;TRUE"),
+        ] {
+            let out = convert(&book, Locale::named(region)).unwrap();
+            let text = String::from_utf8(out.sheets[0].data.clone()).unwrap();
+            assert_eq!(
+                text.trim_matches(['\u{feff}', '\r', '\n']),
+                line,
+                "{region}"
+            );
+        }
+    }
 
     /// Uzaktaki tek hücre her satırı 16.383 ayırıcıyla uzatır.
     #[test]

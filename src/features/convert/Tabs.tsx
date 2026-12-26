@@ -40,7 +40,7 @@ export function Tabs({ tab, counts, onSelect }: { tab: Tab; counts: Record<Tab, 
           >
             <KindIcon kind={k} className={`text-(--k) ${!on && empty && counts.all ? 'opacity-45' : ''}`} />
             {/* Dar pencerede yalnız seçili sekmenin adı yazılır. */}
-            <span className={on ? '' : 'max-md:sr-only'}>{t(`tabs.${k}`)}</span>
+            <span className={on ? '' : 'max-[800px]:sr-only'}>{t(`tabs.${k}`)}</span>
             {counts.all > 0 && (
               <span className={`text-xs tabular-nums ${empty ? 'sr-only' : on ? 'text-(--k)' : 'text-text-2 max-sm:sr-only'}`}>
                 {counts[k]}

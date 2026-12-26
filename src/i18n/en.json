@@ -6,7 +6,7 @@
   },
   "drop": {
     "title": "Drop files here",
-    "subtitle": "Photos (including iPhone HEIC, AVIF and JPEG XL), images, SVG, PDF, Word, Excel, PowerPoint and OpenDocument files, video (MP4, MOV, MKV, WEBM, AVI) and audio (MP3, WAV, FLAC, OGG, M4A, voice messages). Pathfinder recognises the file and suggests what to convert it to.",
+    "subtitle": "Photos (including iPhone HEIC, AVIF and JPEG XL), images, SVG, PDF, Word, Excel, PowerPoint and OpenDocument files, video (MP4, MOV, MKV, WEBM, AVI, TS), audio (MP3, WAV, FLAC, OGG, M4A, voice messages) and subtitles (SRT, WebVTT, ASS). Pathfinder recognises the file and suggests suitable formats.",
     "choose": "Choose files",
     "allFiles": "All files",
     "overlay": "Drop to add",
@@ -24,6 +24,7 @@
     "image": "Images",
     "video": "Video",
     "audio": "Audio",
+    "subtitle": "Subtitles",
     "pdf": "PDF",
     "document": "Documents",
     "empty": "No files of this type yet. Dropped files land in the right tab on their own."
@@ -32,6 +33,7 @@
     "image": "Images",
     "video": "Video",
     "audio": "Audio",
+    "subtitle": "Subtitles",
     "pdf": "PDF",
     "document": "Documents",
     "other": "Unrecognised"
@@ -94,6 +96,13 @@
       "animation": "animation (only the first frame was used)",
       "subtitles": "subtitles",
       "otherAudio": "other sound tracks",
+      "otherChannels": "other channels in the recording",
+      "otherParts": "parts in a different format (such as adverts)",
+      "unreadableSound": "sound (could not be read)",
+      "styling": "text styling (colours, position, font)",
+      "untimedText": "lines without a time",
+      "surround": "surround sound (fewer channels)",
+      "songInfo": "song details (title, artist)",
       "coverArt": "cover picture",
       "laterParts": "later parts of the recording",
       "afterThirtySeconds": "everything after 30 seconds"
@@ -466,6 +475,8 @@
     "highBitDepth": "This HEIC uses a colour depth that can't be converted.",
     "hdr": "This file uses an HDR format that can't be converted (for example Dolby Vision profile 5).",
     "noAudio": "This file contains no audio.",
+    "noTimes": "This text has no times, so it cannot become subtitles. Lines should start like “0:05”.",
+    "noSubtitles": "This file contains no subtitles.",
     "unsupportedCodec": "The audio in this file uses a format that can't be converted yet.",
     "encode": "The result could not be created.",
     "readOnly": "No permission to save in this location.",

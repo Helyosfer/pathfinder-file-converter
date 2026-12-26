@@ -6,7 +6,7 @@
   },
   "drop": {
     "title": "Dosyaları buraya bırakın",
-    "subtitle": "Fotoğraflar (iPhone HEIC, AVIF ve JPEG XL dahil), resimler, SVG, PDF, Word, Excel, PowerPoint ve OpenDocument belgeleri, video (MP4, MOV, MKV, WEBM, AVI) ve ses (MP3, WAV, FLAC, OGG, M4A, sesli mesajlar). Pathfinder dosyayı tanır ve neye dönüştürebileceğinizi önerir.",
+    "subtitle": "Fotoğraflar (iPhone HEIC, AVIF ve JPEG XL dahil), resimler, SVG, PDF, Word, Excel, PowerPoint ve OpenDocument belgeleri, video (MP4, MOV, MKV, WEBM, AVI, TS), ses (MP3, WAV, FLAC, OGG, M4A, sesli mesajlar) ve altyazı (SRT, WebVTT, ASS). Pathfinder dosyayı tanır ve neye dönüştürebileceğinizi önerir.",
     "choose": "Dosya seç",
     "allFiles": "Bütün dosyalar",
     "overlay": "Eklemek için bırakın",
@@ -24,6 +24,7 @@
     "image": "Resimler",
     "video": "Video",
     "audio": "Ses",
+    "subtitle": "Altyazı",
     "pdf": "PDF",
     "document": "Belgeler",
     "empty": "Bu türde dosya yok. Bıraktığınız dosyalar kendiliğinden doğru sekmeye yerleşir."
@@ -32,6 +33,7 @@
     "image": "Resimler",
     "video": "Video",
     "audio": "Ses",
+    "subtitle": "Altyazı",
     "pdf": "PDF",
     "document": "Belgeler",
     "other": "Tanınmayanlar"
@@ -94,6 +96,13 @@
       "animation": "hareket (yalnız ilk kare alındı)",
       "subtitles": "altyazı",
       "otherAudio": "öteki ses parçaları",
+      "otherChannels": "kayıttaki öteki kanallar",
+      "otherParts": "farklı biçimdeki bölümler (reklam gibi)",
+      "unreadableSound": "ses (okunamadı)",
+      "styling": "yazı biçimi (renk, yer, yazı tipi)",
+      "untimedText": "süresi yazılmamış satırlar",
+      "surround": "surround ses (kanal sayısı azaldı)",
+      "songInfo": "şarkı bilgileri (ad, sanatçı)",
       "coverArt": "kapak resmi",
       "laterParts": "kaydın sonraki bölümleri",
       "afterThirtySeconds": "30. saniyeden sonrası"
@@ -466,6 +475,8 @@
     "highBitDepth": "Bu HEIC dönüştürülemeyen bir renk derinliği kullanıyor.",
     "hdr": "Bu dosya dönüştürülemeyen bir HDR biçiminde (ör. Dolby Vision profil 5).",
     "noAudio": "Bu dosyada ses yok.",
+    "noTimes": "Bu metinde süre yazmıyor, altyazıya çevrilemez. Satırlar “0:05” gibi başlamalı.",
+    "noSubtitles": "Bu dosyada altyazı yok.",
     "unsupportedCodec": "Bu dosyadaki ses, henüz dönüştürülemeyen bir türde kaydedilmiş.",
     "encode": "Sonuç oluşturulamadı.",
     "readOnly": "Bu konuma kaydetme izni yok.",

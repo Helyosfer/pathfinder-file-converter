@@ -14,12 +14,14 @@ mod lookalike;
 mod odf;
 mod package;
 mod pptx;
+mod region;
 mod typeset;
 mod warning;
 mod xlsx;
 mod xml;
 
 pub use docx::epub::{Chapter, ChapterLayout, ChapterList, EbookOptions, EbookPreview};
+pub use region::{Locale, Region};
 pub use typeset::Fonts;
 pub use warning::Warning;
 pub use xlsx::csv::CsvSheet;
@@ -37,15 +39,6 @@ pub enum OfficeError {
     Empty,
     #[error("the result could not be encoded")]
     Encode,
-}
-
-/// Sayı ve tarihlerin yazılışı. Excel bunu dosyaya değil bilgisayarın bölge ayarına yazar; bu
-/// yüzden çağıran söyler.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Locale {
-    #[default]
-    En,
-    Tr,
 }
 
 /// Hücrelerin kâğıttaki ölçüsü.

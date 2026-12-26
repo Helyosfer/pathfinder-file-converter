@@ -293,7 +293,10 @@ fn every_target(name: &str, src_duration: f64, expect: &[Expect]) {
 
     for x in expect {
         let needs_h264 = x.video == Some("h264")
-            && !matches!(name, "clip.mp4" | "clip.mkv" | "clip.mov" | "rotated.mp4");
+            && !matches!(
+                name,
+                "clip.mp4" | "clip.mkv" | "clip.mov" | "clip.ts" | "rotated.mp4"
+            );
         if needs_h264 && !cfg!(windows) {
             // Bileşensiz: ffmpeg kodlamaya hiç başlamadan `needsH264`, yeni dosya yok.
             let before = files_in(d.path());
@@ -343,6 +346,7 @@ fn every_target(name: &str, src_duration: f64, expect: &[Expect]) {
 fn detects_video_fixtures() {
     let d = tempfile::tempdir().unwrap();
     for (name, f) in [
+        ("clip.ts", Ts),
         ("clip.mp4", Mp4),
         ("clip.mov", Mov),
         ("clip.mkv", Mkv),
@@ -569,6 +573,212 @@ fn packet_md5(path: &Path, stream: &str) -> String {
         .unwrap();
     assert!(out.status.success());
     String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+#[test]
+fn ts_to_every_target() {
+    every_target(
+        "clip.ts",
+        2.0,
+        &[
+            e(Mp4, Some("h264"), Some("aac")),
+            e(Mp3, None, Some("mp3")),
+            e(Mkv, Some("h264"), Some("aac")),
+            e(Webm, Some("vp9"), Some("opus")),
+            e(Mov, Some("h264"), Some("aac")),
+            e(M4a, None, Some("aac")),
+            e(Gif, Some("gif"), None),
+            e(Wav, None, Some("pcm_s16le")),
+            e(Flac, None, Some("flac")),
+            e(Ogg, None, Some("vorbis")),
+            e(Avi, Some("mpeg4"), Some("ac3")),
+        ],
+    );
+}
+
+/// İndirilmiş film MP4'e yeniden kodlanmadan geçer: çözülen her kare ve ses aynıdır.
+#[test]
+fn ts_to_mp4_keeps_every_frame() {
+    let d = tempfile::tempdir().unwrap();
+    let src = fixture(d.path(), "clip.ts");
+    let out = run_without_h264(&src, Mp4).unwrap();
+    assert!(out.notes.is_empty(), "{:?}", out.notes);
+    let decoded = |path: &Path, stream: &str| {
+        let out = Command::new(ffmpeg())
+            .args(["-hide_banner", "-nostdin", "-v", "error", "-i"])
+            .arg(path)
+            .args(["-map", stream, "-fps_mode", "passthrough", "-f", "md5", "-"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    for stream in ["0:v", "0:a"] {
+        assert_eq!(decoded(&src, stream), decoded(&out.files[0], stream));
+    }
+}
+
+/// Çekişi zayıf yayında bir karenin zamanı bozulabilir. 13 saat ileri yazılmış tek kare MP4'e kopyayı düşürüyor, öteki
+/// hedeflerde ondan sonraki kareleri sessizce yok ediyordu.
+#[test]
+fn a_damaged_time_does_not_spoil_the_recording() {
+    let d = tempfile::tempdir().unwrap();
+    let src = fixture(d.path(), "clip.ts");
+    let mut b = fs::read(&src).unwrap();
+    // Görüntü akışında (0x100) gösterme ve çözme zamanı ayrı yazılmış karelerden biri.
+    let time = |p: &[u8]| {
+        let start = 4 + if p[3] & 0x20 != 0 {
+            1 + usize::from(p[4])
+        } else {
+            0
+        };
+        let frame = p[1] & 0x5F == 0x41 && p[2] == 0 && p[start + 7] & 0xC0 == 0xC0;
+        frame.then_some(start + 9)
+    };
+    let packets = b.as_chunks_mut::<188>().0.iter_mut();
+    let (at, packet) = packets.filter_map(|p| Some((time(p)?, p))).nth(8).unwrap();
+    packet[at] ^= 0x08;
+    fs::write(&src, b).unwrap();
+    for (to, frames) in [(Mp4, 50), (Mkv, 50), (Webm, 50), (Avi, 50), (Gif, 30)] {
+        let out = run_without_h264(&src, to).unwrap_or_else(|e| panic!("{to:?}: {e}"));
+        let i = info(&out.files[0]);
+        assert_eq!(i.frames, frames, "{to:?}");
+        assert!(close(i.duration, 2.0, 0.1), "{to:?}: {}", i.duration);
+    }
+}
+
+/// Tarak izi: üstündeki ve altındaki satırdan çok farklı piksellerin payı.
+fn combs(path: &Path) -> f64 {
+    let out = Command::new(ffmpeg())
+        .args(["-hide_banner", "-nostdin", "-v", "error", "-i"])
+        .arg(path)
+        .args(["-map", "0:v", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let (w, h) = (160, 120);
+    let mut comb = 0;
+    for f in out.stdout.chunks_exact(w * h) {
+        for i in w..w * (h - 1) {
+            let [up, at, down] = [i - w, i, i + w].map(|n| i32::from(f[n]));
+            comb += usize::from((2 * at - up - down).abs() > 150);
+        }
+    }
+    comb as f64 / out.stdout.len() as f64
+}
+
+/// TV yayınında ve eski kamera kaydında karenin tek ve çift satırları farklı anlara aittir. Yeniden kodlanırken
+/// birleştirilmezse hareket eden kenarlar tarak gibi görünür.
+#[test]
+fn interlaced_recordings_come_out_without_combs() {
+    let d = tempfile::tempdir().unwrap();
+    let (w, h) = (160, 120);
+    // Her alanda 4 piksel sağa kayan çubuklar.
+    let field = |n: usize, line: usize| 4 * (2 * n + line % 2);
+    let pixel = |n: usize, i: usize| match (i % w + 800 - field(n, i / w)) % 80 < 40 {
+        true => 235u8,
+        false => 16,
+    };
+    let raw: Vec<u8> = (0..50)
+        .flat_map(|n| (0..w * h).map(move |i| pixel(n, i)))
+        .collect();
+    fs::write(d.path().join("a.gray"), raw).unwrap();
+    let src = d.path().join("yayin.ts");
+    let made = Command::new(ffmpeg())
+        .args(["-hide_banner", "-nostdin", "-v", "error", "-f", "rawvideo"])
+        .args(["-pix_fmt", "gray", "-s", "160x120", "-r", "25", "-i"])
+        .arg(d.path().join("a.gray"))
+        .args(["-vf", "setfield=tff,format=yuv420p", "-c:v", "mpeg2video"])
+        .args(["-flags", "+ildct+ilme", "-b:v", "4M"])
+        .arg(&src)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    assert!(combs(&src) > 0.02, "{}", combs(&src));
+    let mut targets = vec![Avi, Webm, Gif];
+    targets.extend(h264().then_some(Mp4));
+    for to in targets {
+        let out = run(&src, to).unwrap();
+        let (left, i) = (combs(&out.files[0]), info(&out.files[0]));
+        assert!(left < 0.002, "{to:?}: {left}");
+        // GIF saniyede en çok 15 karedir.
+        assert_eq!(i.frames, if to == Gif { 30 } else { 50 }, "{to:?}");
+        assert!(close(i.duration, 2.0, 0.1), "{to:?}: {}", i.duration);
+    }
+    // Yayın düz görüntüyle başlayıp sonra taramalıya dönebilir.
+    let plain = d.path().join("duz.ts");
+    lavfi(
+        &plain,
+        1.0,
+        TESTSRC,
+        None,
+        &["-c:v", "mpeg2video", "-b:v", "4M"],
+    );
+    let mixed = [fs::read(&plain).unwrap(), fs::read(&src).unwrap()].concat();
+    fs::write(&plain, mixed).unwrap();
+    let out = run(&plain, Avi).unwrap();
+    assert!(combs(&out.files[0]) < 0.01, "{}", combs(&out.files[0]));
+    // MKV'ye olduğu gibi geçer; oynatıcı satırları kendisi birleştirir.
+    let kept = run(&src, Mkv).unwrap();
+    assert_eq!(packet_md5(&src, "0:v"), packet_md5(&kept.files[0], "0:v"));
+}
+
+/// Yayın kaydında ses görüntüden sonra başlayabilir. AVI'de zaman yazmaz: başa sessizlik konmazsa ses öne kayar.
+#[test]
+fn sound_that_starts_late_stays_in_step() {
+    let d = tempfile::tempdir().unwrap();
+    for codec in ["mp2", "ac3"] {
+        let src = d.path().join(format!("{codec}.ts"));
+        let made = Command::new(ffmpeg())
+            .args([
+                "-hide_banner",
+                "-nostdin",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+            ])
+            .args([
+                "testsrc2=s=160x120:r=25:d=3",
+                "-itsoffset",
+                "1",
+                "-f",
+                "lavfi",
+            ])
+            .args(["-i", "sine=d=2", "-c:v", "mpeg2video", "-c:a", codec])
+            .arg(&src)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        for to in [Avi, Mkv, Webm] {
+            let out = run(&src, to).unwrap();
+            let sound = Command::new(ffmpeg())
+                .args(["-hide_banner", "-nostdin", "-v", "error", "-i"])
+                .arg(&out.files[0])
+                .args(["-map", "0:v", "-f", "null", "-", "-map", "0:a", "-af"])
+                .args([
+                    "aresample=8000:async=1:first_pts=0",
+                    "-ac",
+                    "1",
+                    "-f",
+                    "s16le",
+                    "-",
+                ])
+                .output()
+                .unwrap();
+            let loud = |b: &[u8; 2]| i16::from_le_bytes(*b).unsigned_abs() > 500;
+            let first = sound
+                .stdout
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .position(loud)
+                .unwrap();
+            let at = first as f64 / 8000.0;
+            assert!(close(at, 1.0, 0.08), "{codec} → {to:?}: {at} sn");
+        }
+    }
 }
 
 #[test]
@@ -878,6 +1088,38 @@ fn gif_limits() {
     let i = info(&run(&src, Gif).unwrap().files[0]);
     assert_eq!((i.width, i.height), (160, 120));
     assert!(i.frames <= 30 && i.frames >= 29, "{} kare", i.frames);
+}
+
+/// Duraklayan ekran kaydında kareler arasında dakikalar olabilir (bozuk yayında saatler). Aradaki boşluk kareyle
+/// dolduruluyordu: GIF dakikalarca sürüyor, bellek tükeniyordu.
+#[test]
+fn a_gif_ends_after_thirty_seconds_even_in_a_paused_recording() {
+    let d = tempfile::tempdir().unwrap();
+    for (rate, gap) in [(30, 300), (10, 300)] {
+        let src = d.path().join(format!("{rate}.mkv"));
+        let pause = format!("setpts='if(gte(T,2),PTS+{gap}/TB,PTS)'");
+        let video = format!("testsrc2=s=160x120:r={rate}");
+        let made = Command::new(ffmpeg())
+            .args([
+                "-hide_banner",
+                "-nostdin",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+            ])
+            .args([&format!("{video}:d=4,{pause}"), "-fps_mode", "passthrough"])
+            .args(["-c:v", "mpeg4", "-q:v", "5"])
+            .arg(&src)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        assert!(info(&src).duration > 300.0);
+        let i = info(&run(&src, Gif).unwrap().files[0]);
+        assert!(i.duration < 30.2, "{rate}: {} sn", i.duration);
+        assert!(i.frames >= 20, "{rate}: {} kare", i.frames);
+    }
 }
 
 #[test]
@@ -2347,19 +2589,37 @@ fn gpu_real_encoder() {
         .expect("GPU yuvası alınamadı")
         .expect("GPU bulunamadı");
     let dir = tempfile::tempdir().unwrap();
-    let src = dir.path().join("in.avi");
-    lavfi(&src, 1.0, "testsrc2=s=640x360", None, &["-c:v", "mpeg4"]);
+    let plain = dir.path().join("in.avi");
+    lavfi(&plain, 1.0, "testsrc2=s=640x360", None, &["-c:v", "mpeg4"]);
+    // Saniyede 59,94 kareli 720p yayın: AMD sürücüsü ilk karede sonsuz döngüye giriyordu.
+    let broadcast = dir.path().join("yayin.ts");
+    let bt709 = "testsrc2=s=1280x720:r=60000/1001,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:chroma_location=left";
+    lavfi(
+        &broadcast,
+        0.5,
+        bt709,
+        None,
+        &["-c:v", "mpeg2video", "-q:v", "4"],
+    );
     let cancel = AtomicBool::new(false);
-    let out = convert_with_gpu(
-        &src,
-        Mp4,
-        &Options::default(),
-        &Control::new(&cancel, &|_| {}),
-        HwVideo::On,
-        Some(&gpu),
-    )
-    .unwrap();
-    assert_hw_encoder(&out.files[0], gpu.api);
+    for src in [plain, broadcast] {
+        let out = convert_with_gpu(
+            &src,
+            Mp4,
+            &Options::default(),
+            &Control::new(&cancel, &|_| {}),
+            HwVideo::On,
+            Some(&gpu),
+        )
+        .unwrap();
+        assert_hw_encoder(&out.files[0], gpu.api);
+        // Kodlayıcı kartın, sürücünün ve çekirdeğin adını görüntünün içine yazıyordu.
+        let b = std::fs::read(&out.files[0]).unwrap();
+        for name in ["VAAPI ", "Vulkan video ", "Mesa ", "radv"] {
+            let found = b.windows(name.len()).any(|w| w == name.as_bytes());
+            assert!(!found, "{name}");
+        }
+    }
 }
 
 fn assert_hw_encoder(file: &std::path::Path, api: pf_convert::GpuApi) {
@@ -2484,6 +2744,77 @@ esac
                 .any(|w| w[1] == 0.0 && w[0] > 0.1));
             assert_eq!(files_in(d.path()), ["clip.avi", "clip.mp4"]);
         }
+    }
+}
+
+/// Ekran kartı sürücüsü ilk karede takılabiliyor: iş onu bekleyip hatayla bitmez, işlemciyle denenir.
+#[cfg(all(target_os = "linux", debug_assertions))]
+#[test]
+fn a_card_that_never_answers_is_given_up() {
+    use pf_convert::{convert_with_gpu, Gpu, GpuApi, HwVideo};
+    use std::os::unix::fs::PermissionsExt;
+    if std::env::var_os("PF_MOCK_GPU").is_none() {
+        let runtime = tempfile::tempdir().unwrap();
+        let script = runtime.path().join("ffmpeg");
+        let sh = r#"#!/bin/sh
+for arg do last=$arg; done
+case " $* " in
+  *" h264_vaapi "*)
+    ulimit -S -d > "$0.kart"
+    echo yarım > "${last#file:}"
+    printf 'frame=0\ntotal_size=48\nout_time_us=N/A\nprogress=continue\n'
+    exec sleep 30 ;;
+  *" libopenh264 "*)
+    echo tam > "${last#file:}"
+    printf 'frame=25\nout_time_us=1000000\nprogress=end\n' ;;
+  *)
+    ulimit -S -d > "$0.bak"
+    printf "Input #0, avi, from 'a':\n  Duration: 00:00:01.00, start: 0\n  Stream #0:0: Video: mpeg4, yuv420p, 320x240, 25 fps\n" >&2
+    exit 1 ;;
+esac
+"#;
+        fs::write(&script, sh).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        // İşçi gibi: bellek sınırı olan bir süreçten başlar.
+        let ok = Command::new("sh")
+            .args(["-c", r#"ulimit -S -d 4194304 && exec "$0" "$@""#])
+            .arg(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_card_that_never_answers_is_given_up",
+                "--nocapture",
+            ])
+            .env("PF_MOCK_GPU", "1")
+            .env("PF_GPU_FIRST_MS", "300")
+            .env("PF_FFMPEG", &script)
+            .env("XDG_RUNTIME_DIR", runtime.path())
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        // Kart sürücüsü çok yer ayırıp az kullanır, sınır yalnız ona geçmez.
+        let limit = |call: &str| fs::read_to_string(runtime.path().join(call)).unwrap();
+        assert_eq!(limit("ffmpeg.bak").trim(), "4194304");
+        assert_ne!(limit("ffmpeg.kart").trim(), "4194304");
+        return;
+    }
+    let card = Gpu {
+        api: GpuApi::Vaapi,
+        name: "AMD".into(),
+        device: Some("/dev/dri/renderD128".into()),
+    };
+    let d = tempfile::tempdir().unwrap();
+    let src = fixture(d.path(), "clip.avi");
+    let cancel = AtomicBool::new(false);
+    let ctl = Control::new(&cancel, &|_| {});
+    let start = Instant::now();
+    let out = convert_with_gpu(&src, Mp4, &with_h264(), &ctl, HwVideo::On, Some(&card));
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    if h264() {
+        let text = fs::read_to_string(&out.unwrap().files[0]).unwrap();
+        assert_eq!(text, "tam\n");
+    } else {
+        assert_eq!(out, Err(ConvertError::NeedsH264));
+        assert_eq!(files_in(d.path()), ["clip.avi"]);
     }
 }
 

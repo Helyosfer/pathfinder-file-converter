@@ -196,7 +196,11 @@ pub struct Profile {
     pub name: String,
     /// Tür başına hedef biçim. `pf_core::Kind` sıralanamadığı için `BTreeMap` yerine
     /// `HashMap`; dosyaya yine türlerin sabit sırasıyla yazılır.
-    #[serde(default, serialize_with = "sorted_targets")]
+    #[serde(
+        default,
+        serialize_with = "sorted_targets",
+        deserialize_with = "known_targets"
+    )]
     pub targets: HashMap<Kind, Format>,
     /// Resimler ve PDF'ler için en çok bayt.
     #[serde(default)]
@@ -206,6 +210,19 @@ pub struct Profile {
     pub output_dir: Option<String>,
 }
 
+/// [`HwVideo`] gibi: daha yeni bir sürümün eklediği tür ya da biçim bütün dosyayı geçersiz kılmaz, yalnız kendisi
+/// atlanır.
+fn known_targets<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<HashMap<Kind, Format>, D::Error> {
+    let all = HashMap::<String, serde_json::Value>::deserialize(d)?;
+    let known = |(kind, format)| {
+        let kind = serde_json::from_value(serde_json::Value::String(kind)).ok()?;
+        Some((kind, serde_json::from_value(format).ok()?))
+    };
+    Ok(all.into_iter().filter_map(known).collect())
+}
+
 fn sorted_targets<S: Serializer>(t: &HashMap<Kind, Format>, s: S) -> Result<S::Ok, S::Error> {
     let order = |k: &Kind| match k {
         Kind::Image => 0,
@@ -213,6 +230,7 @@ fn sorted_targets<S: Serializer>(t: &HashMap<Kind, Format>, s: S) -> Result<S::O
         Kind::Audio => 2,
         Kind::Pdf => 3,
         Kind::Document => 4,
+        Kind::Subtitle => 5,
     };
     let mut v: Vec<_> = t.iter().collect();
     v.sort_by_key(|(k, _)| order(k));
@@ -344,10 +362,10 @@ mod tests {
         .unwrap();
         assert_eq!(Settings::load(d.path(), 8), Settings::default());
 
-        // Tanınmayan biçim adı da bozuk sayılır.
+        // Yapısı yanlış olan da bozuk sayılır.
         fs::write(
             d.path().join(FILE_NAME),
-            br#"{"version":1,"profiles":[{"id":"a","name":"A","targets":{"image":"xyz"}}]}"#,
+            br#"{"version":1,"profiles":[{"id":"a","name":"A","targets":["image"]}]}"#,
         )
         .unwrap();
         assert_eq!(Settings::load(d.path(), 8), Settings::default());
@@ -613,6 +631,24 @@ mod tests {
             s.save(d.path()).unwrap();
             assert_eq!(Settings::load(d.path(), 8).hw_video, hw);
         }
+    }
+
+    /// Daha yeni sürümün eklediği tür ya da biçim, eskiye dönenin bütün ayarlarını sildirmez.
+    #[test]
+    fn unknown_targets_are_left_out_without_losing_other_settings() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(
+            d.path().join(FILE_NAME),
+            br#"{"version":1,"language":"tr","profiles":[{"id":"a","name":"A","targets":{"image":"webp","hologram":"srt","video":"xyz","audio":5}}]}"#,
+        )
+        .unwrap();
+        let s = Settings::load(d.path(), 8);
+        assert_eq!(s.language.as_deref(), Some("tr"));
+        assert_eq!(s.profiles[0].name, "A");
+        assert_eq!(
+            s.profiles[0].targets,
+            HashMap::from([(Kind::Image, Format::Webp)])
+        );
     }
 
     #[test]

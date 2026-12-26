@@ -883,7 +883,7 @@ impl Writer<'_, '_> {
         let xf = st.xf(look.style).clone();
         let code = match &look.code {
             Some(c) => c.clone(),
-            None => st.code(look.style, self.env.locale).to_owned(),
+            None => st.code(look.style, self.env.locale).into_owned(),
         };
         let mut font = look.font.clone();
         // Excel yazıyı küçültülmüş boyuyla ölçer: satır sonları ölçekle değişebilir.

@@ -153,6 +153,12 @@ const TABLE: &[Row] = &[
     (Flac, &[(Mp3, 100), (Wav, 70), (M4a, 35), (Ogg, 25)]),
     (Ogg, &[(Mp3, 100), (Wav, 60), (M4a, 20), (Flac, 20)]),
     (M4a, &[(Mp3, 100), (Wav, 70), (Flac, 25), (Ogg, 15)]),
+    // Altyazı: oynatıcılar ve düzenleme araçları SRT ister, web sayfaları VTT. Düz metin, içinde
+    // süreler yazıyorsa çevrilir.
+    (Srt, &[(Vtt, 100), (Txt, 80), (Ass, 60)]),
+    (Vtt, &[(Srt, 100), (Txt, 60), (Ass, 30)]),
+    (Ass, &[(Srt, 100), (Txt, 50), (Vtt, 40)]),
+    (Txt, &[(Srt, 100), (Vtt, 50), (Ass, 30)]),
     // Video (ffmpeg): telefon/kamera videoları her yerde açılan MP4'e, MP4 en çok sese ve
     // GIF'e çevrilir. Videodan FLAC ve OGG çıkarma, yaygın ses hedeflerinin (MP3/M4A/WAV)
     // altında ağırlıklandırılır: günlük kullanıcı çoğu kez her yerde açılan MP3/M4A ya da
@@ -211,6 +217,23 @@ const TABLE: &[Row] = &[
             (Mov, 20),
             (M4a, 20),
             (Mkv, 15),
+            (Wav, 10),
+            (Avi, 5),
+            (Flac, 4),
+            (Ogg, 3),
+        ],
+    ),
+    // İndirilmiş film ve yayın kaydı: çoğu oynatıcı ve telefon açmaz, akışları MP4'e olduğu gibi geçer.
+    (
+        Ts,
+        &[
+            (Mp4, 100),
+            (Mkv, 50),
+            (Mp3, 45),
+            (Mov, 20),
+            (M4a, 15),
+            (Webm, 15),
+            (Gif, 10),
             (Wav, 10),
             (Avi, 5),
             (Flac, 4),
@@ -279,7 +302,7 @@ mod tests {
         // Yazabildiğimiz biçimler; okunabilen ama yazılamayan (SVG) hedef olamaz.
         let writable = [
             Png, Jpeg, Webp, Gif, Bmp, Tiff, Ico, Avif, Pdf, Mp3, Wav, Flac, Ogg, M4a, Epub, Mp4,
-            Mov, Mkv, Webm, Avi,
+            Mov, Mkv, Webm, Avi, Srt, Vtt, Ass, Txt,
         ];
         for (_, row) in TABLE {
             for (to, _) in row.iter() {
@@ -310,6 +333,10 @@ mod tests {
         assert_eq!(targets(Docx)[0].0, Pdf);
         assert_eq!(targets(Xlsx)[0].0, Pdf);
         assert_eq!(targets(Pptx), &[(Pdf, 100)]);
+        for (from, first) in [(Srt, Vtt), (Vtt, Srt), (Ass, Srt), (Txt, Srt)] {
+            assert_eq!(targets(from)[0].0, first, "{from:?}");
+            assert_eq!(targets(from).len(), 3, "{from:?}");
+        }
         // Eski ve öteki belge türleri henüz çevrilemiyor.
         for f in [Doc, Rtf, Epub] {
             assert!(targets(f).is_empty(), "{f:?}");

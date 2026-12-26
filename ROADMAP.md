@@ -11,6 +11,9 @@
 - **E-books:** Word and ODT to EPUB, with title, author, language, cover and chapters.
 - **PDF pages:** merge, reorder, rotate, remove and take out pages.
 - **Three looks** for the interface, with a colour for every file type.
+- **Subtitles (0.2.1):** SRT, WebVTT, ASS and texts with times, converted into each other, with old encodings repaired.
+- **TS videos (0.2.1):** downloaded films, TV recordings and the videos of older cameras.
+- **Excel files (0.2.1)** that follow the region of the computer.
 
 ## Next
 - **Windows beyond the preview:** testing on Windows 10, AMD and Intel graphics cards, and Windows "N" editions, and code signing for the installer.

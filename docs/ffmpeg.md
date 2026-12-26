@@ -125,7 +125,7 @@ Bütün metinler derlemede `target/pf-ffmpeg/<üçlü>/licenses/` altına kopyal
 
 ### Uygulanan yamalar
 
-FFmpeg 9.1'den sonra FFmpeg deposuna giren ama henüz bir sürümde olmayan 29 düzeltme `scripts/ffmpeg/patches` içindedir. Kod değişiklikleri upstream commit'leriyle aynıdır; başlıklardaki e-posta adresleri çıkarıldı. Her dosyanın ilk satırında upstream commit numarası yazar. Yama tam oturmazsa derleme durur.
+FFmpeg 9.1'den sonra FFmpeg deposuna giren ama henüz bir sürümde olmayan 29 düzeltme (01–29) `scripts/ffmpeg/patches` içindedir. Kod değişiklikleri upstream commit'leriyle aynıdır; başlıklardaki e-posta adresleri çıkarıldı. Her dosyanın ilk satırında upstream commit numarası yazar. 30 bizim ekimizdir. Yama tam oturmazsa derleme durur.
 
 | Dosyalar | Konu | Kaynak dal |
 |---|---|---|
@@ -136,8 +136,11 @@ FFmpeg 9.1'den sonra FFmpeg deposuna giren ama henüz bir sürümde olmayan 29 d
 | 14–25 | VVC/H.266 ve SEI: dizi dışı yazma ve okuma, use-after-free, sıfıra bölme, aşırı bellek | `release/9.1` |
 | 26, 27 | JPEG-LS: ilklenmemiş bellek (CVE-2026-125243), taşma | `master` |
 | 28, 29 | `paletteuse`: sonsuz özyineleme (CVE-2026-156415) | `master` |
+| 30 | `drop_user_data` bit akışı süzgeci: kopyalanan H.264/HEVC'nin içindeki kullanıcı verisini (SEI tür 5) siler | bizim |
 
-Bu düzeltmeleri içeren bir FFmpeg sürümü çıkınca klasör boşaltılır. `swscale` renk dönüşümündeki çökme (CVE-2026-150003) için upstream düzeltmesi yok; motor giriş renk birincillerini hep açıkça verdiği için denemelerde tetiklenmedi.
+`drop_user_data`: AVCHD kameralar (`MDPM` kaydı), araç kameraları ve kimi kodlayıcılar çekim tarihini, konumu, kameranın ya da ekran kartının adını görüntü akışının içine yazar; kabın etiketleri atılsa da akış kopyasında kalır. Süzgeç yalnız bu iletileri çıkarır, gerisini bayt bayt geçirir; çözülemeyen birime dokunmaz. x264'ün sürüm iletisi kalır (çözücüler eski sürümlerin hatalarını ona bakıp düzeltir). 1,2 milyon kurma akışta sonuç beklenenle bayt bayt aynı, 1,2 milyon bozulmuş akışta bellek denetleyicisi (ASan, UBSan) hata vermedi.
+
+01–29'u içeren bir FFmpeg sürümü çıkınca o yamalar kaldırılır. `swscale` renk dönüşümündeki çökme (CVE-2026-150003) için upstream düzeltmesi yok; motor giriş renk birincillerini hep açıkça verdiği için denemelerde tetiklenmedi.
 
 ### Dağıtırken LGPL
 

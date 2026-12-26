@@ -13,6 +13,7 @@ export const KIND_PATHS: Record<Hue, string> = {
   audio: 'M9 17V5l12-2v12 M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M21 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   pdf: 'M5 2h9l5 5v15H5z M14 2v6h5 M8 17l4-6 4 6H8z',
   document: 'M4 2h16v20H4z M8 7h8 M8 12h8 M8 17h5',
+  subtitle: 'M3 4h18v16H3z M7 12h4 M14 12h3 M7 16h7 M17 16h.01',
   gif: 'M6 3h15v14H6z M3 7v14h14 M12 7l5 3-5 3z',
   other: 'M5 2h9l5 5v15H5z M14 2v6h5 M12 17v.01 M10 12.5a2 2 0 1 1 2 2',
 };

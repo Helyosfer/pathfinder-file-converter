@@ -23,10 +23,10 @@ export function Hero({ look, kind }: { look: Look; kind: Hue }) {
 }
 
 const SHEETS: Hue[] = ['image', 'video', 'pdf', 'audio', 'document'];
-/** Tek türün sekmesinde her kâğıdın ne kadar boyandığı (%): ortadaki en açık. */
-const TONES = [66, 44, 22, 44, 66];
+/** Tek türün sekmesinde her kâğıdın ne kadar boyandığı (%): kenardaki rengin kendisi, ortadaki en açık. */
+const TONES = [100, 82, 65, 82, 100];
 
-/** İçinden her türden belge çıkan açık klasör. */
+/** İçinden belge çıkan açık klasör. Klasör her sekmede aynı mordur, türün rengini kâğıtlar taşır. */
 function Folder({ kind }: { kind: Hue }) {
   return (
     <svg
@@ -34,7 +34,7 @@ function Folder({ kind }: { kind: Hue }) {
       aria-hidden="true"
       className="pf-hero h-41 shrink-0 overflow-visible [@media(max-height:560px)]:h-26"
     >
-      <path className="fill-(--k) opacity-55" d="M48 62q0-8 8-8h36q5 0 8 4l6 8h78q8 0 8 8v68q0 8-8 8H56q-8 0-8-8z" />
+      <path className="fill-(--all) opacity-55" d="M48 62q0-8 8-8h36q5 0 8 4l6 8h78q8 0 8 8v68q0 8-8 8H56q-8 0-8-8z" />
       {SHEETS.map((k, i) => {
         const shown = kind === 'all' ? k : kind;
         return (

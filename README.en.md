@@ -2,24 +2,23 @@
 
 [Türkçe](README.md) · **English**
 
-**Convert files without uploading them.** Drop Word, Excel, PowerPoint, PDF, photo, video and audio files into the window and click the format you want. The result is saved next to the original. Everything happens on your own computer: no account, no ads, and nothing about your use is sent anywhere.
+**Convert files without uploading them.** Drop Word, Excel, PowerPoint, PDF, photo, video, audio and subtitle files into the window and click the format you want. The result is saved next to the original. Everything happens on your own computer: no account, no ads, and nothing about your use is sent anywhere.
 
-[**Download Pathfinder 0.2.0**](https://github.com/Helyosfer/pathfinder-file-converter/releases/tag/v0.2.0) · [Visual tour](docs/tour.md) · [Technical guide](docs/guide.md) · [Changelog](CHANGELOG.md)
+[**Download Pathfinder 0.2.1**](https://github.com/Helyosfer/pathfinder-file-converter/releases/tag/v0.2.1) · [Visual tour](docs/tour.md) · [Technical guide](docs/guide.md) · [Changelog](CHANGELOG.md)
 
 ![The Pathfinder window: images, video, audio, PDF and documents in folders of their own colour](docs/screenshots/window-en.png)
 
 There are packages for Linux and for Windows 11 (preview). The interface is in English and Turkish.
 
-## New in 0.2.0
+## New in 0.2.1
 
-- **Office documents become PDFs.** Word, Excel and PowerPoint files, and OpenDocument files (ODT, ODS). You do not need an office program on your computer.
-- **Word and ODT files become e-books.** You choose the title, author, language, cover and chapters.
-- **PDF pages can be edited.** Merge PDFs, and reorder, rotate, delete or extract pages.
-- **Animated GIFs stay animated.** Both when you compress them and when you convert them to WebP. (Very long or large ones become a still WebP; Pathfinder tells you.)
-- **Text subtitles stay with the video.** In MP4, MOV, MKV and WebM files.
-- **A more colourful interface.** Every file type has its own colour, and there are three looks to choose from.
+- **Subtitles can be converted.** SRT, WebVTT and ASS files become each other or plain text. A text with times, such as a YouTube transcript or song lyrics, becomes subtitles.
+- **Broken letters in old subtitles are repaired.** Turkish text that shows up as `þarký` or `ÅŸarkÄ±` becomes `şarkı` again.
+- **TS videos can be opened.** Downloaded films, TV recordings and the videos of older cameras (`.ts`, `.mts`, `.m2ts`) become MP4. In most of them the picture is copied without compressing it again, so the work is quick and the picture keeps its quality.
+- **Excel files follow the region of your computer.** Dates, numbers and currencies whose style is left to the computer are now written the way Windows writes them in 362 more regions, not only in Turkey and the United States.
+- **What a camera wrote into the picture is removed as well.** Older cameras also store the recording date, the position and the model inside the picture stream; unless you choose to keep them, they no longer reach the result.
 
-The [changelog](CHANGELOG.md) lists everything.
+Version 0.2.0 brought PDFs from Office documents, e-books and the editing of PDF pages. The [changelog](CHANGELOG.md) lists everything.
 
 ## What converts to what?
 
@@ -34,10 +33,12 @@ The [changelog](CHANGELOG.md) lists everything.
 | **Photos and images**<br>`.jpg` `.png` `.webp` `.heic` `.heif` `.avif` `.jxl` `.gif` `.tiff` `.bmp` | JPG, PNG, WebP, AVIF, GIF, TIFF, BMP, ICO, PDF |
 | **Icons**<br>`.ico` | PNG, JPG, WebP, BMP, GIF |
 | **Drawings**<br>`.svg` | PNG, JPG, WebP, ICO, PDF |
-| **Video**<br>`.mp4` `.m4v` `.mov` `.mkv` `.webm` `.avi` | MP4, MOV, MKV, WebM, AVI, GIF<br>Sound only: MP3, M4A, WAV, FLAC, OGG |
+| **Video**<br>`.mp4` `.m4v` `.mov` `.mkv` `.webm` `.avi` `.ts` `.mts` `.m2ts` | MP4, MOV, MKV, WebM, AVI, GIF<br>Sound only: MP3, M4A, WAV, FLAC, OGG |
 | **Audio**<br>`.mp3` `.m4a` `.aac` `.wav` `.flac` `.ogg` `.opus` | MP3, M4A, WAV, FLAC, OGG |
+| **Subtitles**<br>`.srt` `.vtt` `.ass` `.ssa` | SRT, VTT (WebVTT), ASS, TXT (plain text) |
+| **Text with times**<br>`.txt` | SRT, VTT (WebVTT), ASS |
 
-In the app, every row offers the formats that type of file can be turned into. HEIC, JPEG XL and SVG files can be opened, but not written. Small exceptions: HEIC cannot become ICO, and `.aac` counts as M4A, `.opus` as OGG and `.m4v` as MP4, so there is no conversion between them.
+In the app, every row offers the formats that type of file can be turned into. HEIC, JPEG XL, SVG and TS files can be opened, but not written. Small exceptions: HEIC cannot become ICO, and `.aac` counts as M4A, `.opus` as OGG, `.m4v` as MP4 and `.ssa` as ASS, so there is no conversion between them.
 
 Good to know:
 
@@ -45,10 +46,11 @@ Good to know:
 - Macros in Office documents are never run.
 - TIFF scans with several pages become one PDF or a folder of pictures, so no page is lost.
 - A GIF made from a video shows at most the first 30 seconds of the video, and its longer side is at most 640 pixels.
-- Between MP4, MOV and MKV, a compatible video stream is copied as it is, without compressing it again, so it loses no quality. Sound that does not fit the new file becomes AAC, in stereo at most.
+- When MP4, MOV, MKV and TS files become MP4, MOV or MKV, a compatible video stream is copied as it is, without compressing it again, so it loses no quality. Sound that does not fit the new file becomes AAC, in stereo at most.
+- If a TV recording holds several channels, the one with the largest picture is taken. Teletext, and subtitles that are stored as pictures, do not go into MP4. The result mentions both.
 - The colours of HDR photos are adapted to ordinary screens. For HDR videos this happens when the video is compressed again; a video that is copied as it is stays HDR.
 - Tags such as song title, artist and album cover are left out by default. To keep them, turn on **Keep location and device info** under **Settings → Advanced mode**. (M4A files never get the cover, and WAV files never carry tags.)
-- In Excel files, dates and numbers whose style is left to the computer are written in Turkish style if your computer's region is Turkey, and in US style everywhere else (3 April 2026 becomes 4/3/2026). Excel and ODS files that do not name a paper size come out on A4 in Turkey and on US Letter everywhere else.
+- In Excel files, dates, numbers and currencies whose style is left to the computer follow your computer's region: 3 April 2026 is 03/04/2026 in the United Kingdom and 4/3/2026 in the United States. Excel and ODS files that do not name a paper size come out on A4 or US Letter, also depending on the region.
 
 ## PDFs from Office documents
 
@@ -88,6 +90,12 @@ The **EPUB** button turns a Word or ODT file into a book for phones, tablets and
 
 If an email or a form has a size limit, choose it under **Compress** or type your own. Pathfinder looks for the best quality that fits. This works for images, animated GIFs and scanned PDFs. In a scanned PDF only the page pictures shrink; text stays selectable. If the file cannot get that small, Pathfinder says so and leaves no new file behind. Videos cannot be compressed to a size yet.
 
+## Subtitles
+
+![The subtitle list: an old film subtitle has an SRT (UTF-8) button; the video transcript and the ASS file have become SRT](docs/screenshots/subtitles-en.png)
+
+Turn SRT, WebVTT and ASS files into each other or into plain text. A `.txt` file with times (a YouTube transcript, or lyrics with times such as `[01:15]`) becomes subtitles too. Files saved in an old encoding get an extra button, such as **SRT (UTF-8)**: it writes the same subtitles again in UTF-8, which today's players understand. If an ASS file uses several styles or places text by hand, and that does not fit the new format, the result says so.
+
 ## Three looks
 
 ![The same window in three looks: Folders, Dial and Plain](docs/screenshots/looks-en.png)
@@ -104,8 +112,8 @@ Online converters ask you to upload the file first. That is a poor fit for contr
 |---|---|
 | **Converts on your computer.** No uploads, accounts, telemetry, crash reports or update checks. | The only network code is [`net.rs`](src-tauri/src/components/net.rs), described below. |
 | **Keeps the video engine offline.** The bundled FFmpeg is built without network support. | In Pathfinder's folder (`/usr/lib/pathfinder` for the `.deb`), run `./pf-ffmpeg -protocols`: it lists only `file` and `pipe`. |
-| **Leaves location and device details out.** Unless you choose to keep them in the settings, tags such as location, device, date and author are not copied from photos, videos and audio. The language of each audio and subtitle track is kept, and so are chapter titles. | Convert a photo and inspect the result with a tool such as ExifTool. |
-| **Handles each file in a separate process.** A damaged file does not take the app down. The conversion process can use at most three quarters of the computer's memory; on Linux this limit does not cover the video engine. | See [`worker.rs`](src-tauri/src/worker.rs). |
+| **Leaves location and device details out.** Unless you choose to keep them in the settings, tags such as location, device, date and author are not copied from photos, videos and audio. The date and position that older cameras write into the picture itself are removed as well. The language of each audio and subtitle track is kept, and so are chapter titles. | Convert a photo and inspect the result with a tool such as ExifTool. |
+| **Handles each file in a separate process.** A damaged file does not take the app down. The conversion process can use at most three quarters of the computer's memory (or 3 GB, if that is more); on Linux this limit does not cover videos that are encoded on the graphics card. | See [`worker.rs`](src-tauri/src/worker.rs). |
 | **Protects your originals.** Existing files are never overwritten, and unfinished output is cleaned up. | See [`write.rs`](crates/pf-convert/src/write.rs). |
 
 **The one download.** On Linux, some MP4, MOV and MKV conversions need Cisco's free OpenH264 component. Pathfinder asks first, downloads it once from Cisco (about 0.6 MB), and checks it against a built-in SHA-256 value. Your files are never part of that request. Windows uses the video encoder that comes with the system instead.
@@ -122,17 +130,17 @@ Found a security problem? Please [report it privately](SECURITY.md).
 
 ## Install
 
-Get the files from the [0.2.0 release](https://github.com/Helyosfer/pathfinder-file-converter/releases/tag/v0.2.0).
+Get the files from the [0.2.1 release](https://github.com/Helyosfer/pathfinder-file-converter/releases/tag/v0.2.1).
 
 | System | File | How |
 |---|---|---|
-| Windows 11 (preview) | `Pathfinder-0.2.0-windows-x64-setup.exe` | Run it; administrator rights are not needed |
-| Windows 11, no installation (preview) | `Pathfinder-0.2.0-windows-x64-portable.zip` | Unpack it and run `Pathfinder.exe` |
-| Most Linux desktops | `pathfinder-0.2.0-linux-x86_64.AppImage` | Make it executable, then open it |
-| Ubuntu 22.04+, Debian 12+ | `pathfinder_0.2.0_amd64.deb` | `sudo apt install ./pathfinder_0.2.0_amd64.deb` |
-| Linux, no installation | `pathfinder-0.2.0-linux-x86_64.tar.gz` | Unpack it and run `pathfinder` |
+| Windows 11 (preview) | `Pathfinder-0.2.1-windows-x64-setup.exe` | Run it; administrator rights are not needed |
+| Windows 11, no installation (preview) | `Pathfinder-0.2.1-windows-x64-portable.zip` | Unpack it and run `Pathfinder.exe` |
+| Most Linux desktops | `pathfinder-0.2.1-linux-x86_64.AppImage` | Make it executable, then open it |
+| Ubuntu 22.04+, Debian 12+ | `pathfinder_0.2.1_amd64.deb` | `sudo apt install ./pathfinder_0.2.1_amd64.deb` |
+| Linux, no installation | `pathfinder-0.2.1-linux-x86_64.tar.gz` | Unpack it and run `pathfinder` |
 
-If you have 0.1.0, install the new version over it; your settings stay. On Windows, the installer first opens the uninstaller of the old version: choose **Uninstall**, then **Close**. Pathfinder does not check for updates on its own; new versions appear on the [releases page](https://github.com/Helyosfer/pathfinder-file-converter/releases).
+If you have an older version, install the new one over it; your settings stay. On Windows, the installer first opens the uninstaller of the old version: choose **Uninstall**, then **Close**. Pathfinder does not check for updates on its own; new versions appear on the [releases page](https://github.com/Helyosfer/pathfinder-file-converter/releases).
 
 **Windows preview.** The packages are not signed, so Windows may say that it protected your PC or that the publisher is unknown. Continue only if you downloaded the file from this repository and its checksum matches. If Smart App Control is on in Windows 11, Pathfinder may not run at all. We do not recommend turning that protection off; wait for a signed version.
 
@@ -147,21 +155,22 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 
 ```powershell
 # Windows PowerShell: compare the value with the one in SHA256SUMS.txt
-Get-FileHash .\Pathfinder-0.2.0-windows-x64-setup.exe
+Get-FileHash .\Pathfinder-0.2.1-windows-x64-setup.exe
 ```
 
 ### Tested, and not tested
 
-- **Windows 11 with an NVIDIA RTX 4070 SUPER:** The portable ZIP was tried. The final installer was not run; installing over 0.1.0 and uninstalling were tried with a build from the day before.
-- **Linux:** The archive and the AppImage were tried on Ubuntu 26.04, on a virtual screen. In a clean Ubuntu 22.04 container, the `.deb` was installed over 0.1.0, used without its window, and removed.
-- **Arch Linux with an NVIDIA RTX 5060 Laptop GPU:** Videos and documents were converted with an early build of this version. The final packages were not tried there again.
+- **Windows 11 with an NVIDIA RTX 4070 SUPER:** The portable ZIP was tried, and all of the program's own tests passed there as well. With one of the last builds, two films of 2 GB each were converted to MP4 from start to end; picture and sound came out identical to the source. The installer was run over 0.2.0, and the settings stayed.
+- **Linux:** The archive and the AppImage were tried on Ubuntu 26.04, on a virtual screen. In a clean Ubuntu 22.04 container, the `.deb` was installed over 0.2.0, used without its window, and removed. Encoding on the graphics card was tried with an AMD card.
+- **TS recordings:** Of 266 real recordings that anyone can download (TV broadcasts, cameras, deliberately broken samples), 234 became MP4. The others lacked a picture or used a kind that cannot be decoded.
+- **Arch Linux with an NVIDIA RTX 5060 Laptop GPU:** Only an early build of 0.2.0 was tried.
 - **Not tested:** installing on a Windows computer that never had Pathfinder, Windows 10, Windows "N" editions, computers without WebView2, and AMD or Intel graphics cards on Windows. On Linux, Cisco's component was not tried again with this version. E-books made from Word files were checked with EPUBCheck, but not opened on a real phone or e-reader.
 
 It may well work on other systems. If something goes wrong, [let us know](https://github.com/Helyosfer/pathfinder-file-converter/issues/new/choose).
 
 ## Open source
 
-Pathfinder is written in Rust and TypeScript with Tauri, and is licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer. It lays out document pages with the open-source [Typst](https://github.com/typst/typst) engine. The packages also contain FFmpeg 9.1 with 29 fixes from the FFmpeg project that are not in a release yet, and LAME 4.1, both under the LGPL. Their source and build scripts are published with the release. See [third-party licenses](THIRD_PARTY_LICENSES.md).
+Pathfinder is written in Rust and TypeScript with Tauri, and is licensed under [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer. It lays out document pages with the open-source [Typst](https://github.com/typst/typst) engine. The packages also contain FFmpeg 9.1 (with 29 fixes from the FFmpeg project that are not in a release yet, and a small filter of our own that removes camera records) and LAME 4.1, both under the LGPL. Their source and build scripts are published with the release. See [third-party licenses](THIRD_PARTY_LICENSES.md).
 
 [Build from source](docs/guide.md#build) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/Helyosfer/pathfinder-file-converter/issues/new/choose)
 

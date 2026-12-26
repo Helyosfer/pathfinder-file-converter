@@ -28,6 +28,10 @@ use crate::{Control, ConvertError, Output};
 /// Kodlayıcı arayüzü. Örnekler kanallar arası serpiştirilmiş, tam ölçekli 32 bit
 /// (`i32::MIN..=i32::MAX` = -1..1).
 trait Encoder {
+    /// Biçim kaynağın kanallarını taşıyamadığı için birleştiriliyor mu.
+    fn merges_channels(&self) -> bool {
+        false
+    }
     fn write(&mut self, samples: &[i32]) -> Result<(), ConvertError>;
     fn finish(self: Box<Self>) -> Result<(), ConvertError>;
 }
@@ -43,6 +47,8 @@ pub(crate) fn convert(
 ) -> Result<Output, ConvertError> {
     let mut input = decode::Input::open(src)?;
     let pictures = input.info.tags.pictures;
+    // WAV'da şarkı bilgisinin yeri yok.
+    let song = input.info.tags.song_details() && (!keep_metadata || to == Format::Wav);
     if !keep_metadata {
         input.info.tags = input.info.tags.technical_only();
     }
@@ -50,6 +56,7 @@ pub(crate) fn convert(
     let cover = to != Format::Wav && input.info.tags.cover.is_some();
     ctl.check()?;
     let mut out = StreamFile::create(dir)?;
+    let merged;
     {
         let info = &input.info;
         let mut enc: Box<dyn Encoder + '_> = match to {
@@ -59,6 +66,7 @@ pub(crate) fn convert(
             Format::Ogg => Box::new(vorbis::Encoder::new(&mut out, info)?),
             _ => return Err(ConvertError::Unsupported),
         };
+        merged = enc.merges_channels();
         let mut reported = 0.05f32;
         let mut last_report = Instant::now();
         while let Some(block) = input.next()? {
@@ -83,6 +91,8 @@ pub(crate) fn convert(
     let notes = [
         ("otherAudio", input.info.tracks > 1),
         ("laterParts", input.more),
+        ("surround", merged),
+        ("songInfo", song),
         ("coverArt", pictures && !cover),
     ];
     Ok(Output {
@@ -189,6 +199,10 @@ impl Mix {
             kind: MixKind::Stereo(stereo_downmix(channels, layout)),
             out: Vec::new(),
         }
+    }
+
+    fn merges(&self) -> bool {
+        matches!(self.kind, MixKind::Stereo(_))
     }
 
     fn out_channels(&self) -> usize {

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use pf_core::{detect, rank, Format, Kind, Suggestion};
+use pf_core::{detect, has_sound, rank, silent, Format, Kind, Suggestion, TOP_COUNT};
 use pf_store::Usage;
 use serde::Serialize;
 
@@ -79,13 +79,43 @@ pub fn inspect(path: &Path, usage: &Usage, now: u64) -> FileInfo {
             info.kind = Some(d.format.kind());
             info.ext_mismatch = d.ext_mismatch;
             info.targets = rank(d.format, |f, t| usage.score(f, t, now));
-            if info.targets.is_empty() {
+            if has_sound(path, d.format) == Some(false) {
+                info.targets = silent(info.targets);
+            }
+            if d.format == Format::Txt && !pf_convert::has_times(path) {
+                info.targets.clear();
+                info.error = Some("noTimes");
+            }
+            if let Some(own) = rewritten(path, d.format) {
+                info.targets.insert(0, own);
+                for (i, t) in info.targets.iter_mut().enumerate() {
+                    t.top = i < TOP_COUNT;
+                }
+                info.error = None;
+            }
+            if info.targets.is_empty() && info.error.is_none() {
                 info.error = Some("notYet");
             }
         }
         Err(e) => info.error = Some(e.code()),
     }
     info
+}
+
+/// Harfleri eski bir kodlamada olan altyazıya ya da metne, aynı biçimde UTF-8 olarak yazma seçeneği.
+fn rewritten(path: &Path, format: Format) -> Option<Suggestion> {
+    let label = match format {
+        Format::Srt => "SRT (UTF-8)",
+        Format::Vtt => "VTT (UTF-8)",
+        Format::Ass => "ASS (UTF-8)",
+        Format::Txt => "TXT (UTF-8)",
+        _ => return None,
+    };
+    pf_convert::needs_utf8(path).then_some(Suggestion {
+        format,
+        label,
+        top: true,
+    })
 }
 
 #[cfg(test)]
@@ -121,6 +151,71 @@ mod tests {
     }
 
     #[test]
+    fn a_silent_video_offers_sound_last() {
+        let d = tempfile::tempdir().unwrap();
+        let bx = |name: &[u8; 4], body: &[u8]| {
+            [&(body.len() as u32 + 8).to_be_bytes()[..], name, body].concat()
+        };
+        let track = |kind: &[u8; 4]| {
+            let hdlr = bx(b"hdlr", &[&[0; 8][..], kind, &[0; 12]].concat());
+            bx(b"trak", &bx(b"mdia", &hdlr))
+        };
+        let offers = |tracks: &[&[u8; 4]]| {
+            let moov: Vec<u8> = tracks.iter().flat_map(|k| track(k)).collect();
+            let p = d.path().join("a.mp4");
+            let ftyp = bx(b"ftyp", b"isom\0\0\x02\0isomiso2mp41");
+            std::fs::write(&p, [ftyp, bx(b"moov", &moov)].concat()).unwrap();
+            let info = inspect(&p, &Usage::in_memory(), 0);
+            assert_eq!(info.format, Some(Format::Mp4));
+            info.targets
+        };
+        assert_eq!(offers(&[b"vide", b"soun"])[0].format, Format::Mp3);
+        let silent = offers(&[b"vide"]);
+        assert_eq!(silent[0].format, Format::Gif);
+        assert_eq!(silent.last().unwrap().format.kind(), Kind::Audio);
+    }
+
+    #[test]
+    fn a_subtitle_with_old_letters_can_be_written_anew() {
+        let d = tempfile::tempdir().unwrap();
+        let look = |name: &str, bytes: &[u8]| {
+            let p = d.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            inspect(&p, &Usage::in_memory(), 0)
+        };
+        let labels = |i: &FileInfo| i.targets.iter().map(|t| t.label).collect::<Vec<_>>();
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\nşarkı, ışık\n";
+        let good = look("a.srt", srt.as_bytes());
+        assert_eq!((good.kind, good.error), (Some(Kind::Subtitle), None));
+        assert_eq!(labels(&good), ["VTT", "TXT", "ASS"]);
+        // Windows-1254 ile kaydedilmiş: önce harfleri düzelten seçenek gelir.
+        let old = b"1\n00:00:01,000 --> 00:00:02,000\n\xfeark\xfd, \xfd\xfe\xfdk\n";
+        let info = look("b.srt", old);
+        assert_eq!(labels(&info), ["SRT (UTF-8)", "VTT", "TXT", "ASS"]);
+        assert_eq!(info.targets[0].format, Format::Srt);
+        let top: Vec<bool> = info.targets.iter().map(|t| t.top).collect();
+        assert_eq!(top, [true, true, true, false]);
+    }
+
+    #[test]
+    fn a_plain_text_needs_times_to_become_subtitles() {
+        let d = tempfile::tempdir().unwrap();
+        let look = |bytes: &[u8]| {
+            let p = d.path().join("a.txt");
+            std::fs::write(&p, bytes).unwrap();
+            let i = inspect(&p, &Usage::in_memory(), 0);
+            (
+                i.targets.iter().map(|t| t.label).collect::<Vec<_>>(),
+                i.error,
+            )
+        };
+        assert_eq!(look(b"0:01 a\n0:05 b\n"), (vec!["SRT", "VTT", "ASS"], None));
+        assert_eq!(look(b"merhaba\n"), (vec![], Some("noTimes")));
+        // Harfleri eski olan her metin düzeltilebilir.
+        assert_eq!(look(b"\xfeark\xfd s\xf6yle\n"), (vec!["TXT (UTF-8)"], None));
+    }
+
+    #[test]
     fn known_but_not_yet_supported() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("a.rtf");
@@ -133,7 +228,7 @@ mod tests {
     #[test]
     fn unknown_and_missing() {
         let d = tempfile::tempdir().unwrap();
-        let p = d.path().join("a.txt");
+        let p = d.path().join("a.log");
         std::fs::write(&p, b"merhaba").unwrap();
         assert_eq!(inspect(&p, &Usage::in_memory(), 0).error, Some("unknown"));
         assert_eq!(

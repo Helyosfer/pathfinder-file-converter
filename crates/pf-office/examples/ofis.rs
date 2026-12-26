@@ -1,5 +1,5 @@
 //! Deneme için komut satırı:
-//! `cargo run -p pf-office --example ofis -- <belge> <pdf|csv|epub> <çıktı> [tr|en]`
+//! `cargo run -p pf-office --example ofis -- <belge> <pdf|csv|epub> <çıktı> [tr|en|de-DE …]`
 //! E-kitapta dördüncü değer bölme biçimi (`auto`, `topHeading` …), beşincisi kapak resmidir;
 //! verilirse kitap ayarlı yazılır. `bolumler` bulunan bölümleri yazar, dosya üretmez.
 //! Yazı tipleri `PF_OFFICE_FONTS` klasöründen okunur.
@@ -37,13 +37,10 @@ fn book(rest: &[String]) -> EbookOptions {
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let [src, to, out, rest @ ..] = a.as_slice() else {
-        eprintln!("kullanım: ofis <belge> <pdf|csv> <çıktı> [tr|en]");
+        eprintln!("kullanım: ofis <belge> <pdf|csv> <çıktı> [bölge]");
         std::process::exit(2);
     };
-    let locale = match rest.first().map(String::as_str) {
-        Some("en") => Locale::En,
-        _ => Locale::Tr,
-    };
+    let locale = rest.first().map_or(Locale::Tr, |r| Locale::named(r));
     let data = std::fs::read(src).expect("belge okunamadı");
     let ext = src.rsplit('.').next().unwrap_or("").to_lowercase();
     let open_text = matches!(ext.as_str(), "odt" | "ott" | "fodt");

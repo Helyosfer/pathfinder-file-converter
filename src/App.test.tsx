@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseMb } from './features/convert/format';
 import i18n from './i18n';
-import type { CompressResult, FileInfo, JobEvent, JobResult, Settings } from './lib/ipc';
+import type { CompressResult, FileInfo, Format, JobEvent, JobResult, Settings } from './lib/ipc';
 
 const mocks = vi.hoisted(() => ({
   inspect: vi.fn(),
@@ -74,6 +74,14 @@ const flac = (path: string): FileInfo => ({
     { format: 'mp3', label: 'MP3', top: true },
     { format: 'wav', label: 'WAV', top: true },
   ],
+});
+
+const subtitle = (path: string, label: string): FileInfo => ({
+  ...png(path),
+  format: label.toLowerCase() as Format,
+  label,
+  kind: 'subtitle',
+  targets: [{ format: 'vtt', label: 'VTT', top: true }],
 });
 
 const unknown = (path: string): FileInfo => ({
@@ -167,9 +175,9 @@ describe('App', () => {
     }
   });
 
-  it('shows six categories before import, isolates GIFs and restores all files when hidden', async () => {
+  it('shows every category before import, isolates GIFs and restores all files when hidden', async () => {
     const user = await open();
-    expect(screen.getAllByRole('tab')).toHaveLength(7);
+    expect(screen.getAllByRole('tab').map((t) => t.title)).toEqual(['All', 'Images', 'Video', 'Audio', 'Subtitles', 'PDF', 'Documents', 'GIF']);
     await user.click(screen.getByRole('tab', { name: /^GIF/ }));
     expect(screen.getByRole('heading', { name: /GIF/ })).toBeInTheDocument();
     mocks.inspect.mockResolvedValueOnce([{ ...png('/a.gif'), format: 'gif', label: 'GIF' }, png('/b.png')]);
@@ -185,6 +193,19 @@ describe('App', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.getByText('a.gif')).toBeInTheDocument();
     expect(screen.getByText('b.png')).toBeInTheDocument();
+  });
+
+  it('rewrites a subtitle with old letters in its own format', async () => {
+    const user = await open();
+    const target = (format: string, label: string) => ({ format, label, top: true });
+    const film = { ...png('/film.srt'), format: 'srt', label: 'SRT', kind: 'subtitle', targets: [target('srt', 'SRT (UTF-8)'), target('vtt', 'VTT')] };
+    mocks.inspect.mockResolvedValueOnce([film]);
+    mocks.convert.mockResolvedValue({ files: ['/film (1).srt'], dir: null, notes: ['styling'] });
+    await addFiles(user, ['/film.srt']);
+    await user.click(screen.getByRole('tab', { name: /^Subtitles/ }));
+    await user.click(screen.getByRole('button', { name: 'SRT (UTF-8)' }));
+    expect(mocks.convert.mock.lastCall!.slice(1, 3)).toEqual(['/film.srt', 'srt']);
+    expect(await screen.findByText(/film \(1\)\.srt/)).toBeInTheDocument();
   });
 
   it('picks a file, converts it with one click and shows where it went', async () => {
@@ -302,12 +323,17 @@ describe('App', () => {
     expect(mocks.cancel).toHaveBeenCalledTimes(1);
   });
 
-  it('does not offer to retry errors that come from the file itself', async () => {
+  it.each([
+    ['hdr', mp4('/v/a.mp4'), 'WEBM', /HDR format that can't be converted/],
+    ['noSubtitles', subtitle('/s/a.srt', 'SRT'), 'VTT', 'This file contains no subtitles.'],
+    ['noTimes', subtitle('/s/a.txt', 'TXT'), 'VTT', /This text has no times/],
+  ])('does not offer to retry errors that come from the file itself (%s)', async (code, info, target, message) => {
     const user = await open();
-    mocks.convert.mockRejectedValueOnce('hdr');
-    await addFiles(user, ['/v/a.mp4']);
-    await user.click(screen.getByRole('button', { name: 'WEBM' }));
-    expect(await screen.findByText(/HDR format that can't be converted/)).toBeInTheDocument();
+    mocks.inspect.mockResolvedValue([info]);
+    mocks.convert.mockRejectedValueOnce(code);
+    await addFiles(user, [info.path]);
+    await user.click(screen.getByRole('button', { name: target }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Start over' })).toBeInTheDocument();
   });

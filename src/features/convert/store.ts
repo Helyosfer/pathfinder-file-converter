@@ -194,6 +194,8 @@ export function commonTargets(items: Item[]): Suggestion[] {
   for (const it of pending) {
     it.info.targets.forEach((t, i) => {
       const e = score.get(t.format) ?? { s: t, sum: 0, n: 0 };
+      // "SRT (UTF-8)" yalnız hepsi kendi biçiminde yeniden yazılacaksa.
+      if (t.label.length < e.s.label.length) e.s = t;
       e.sum += i;
       e.n += 1;
       score.set(t.format, e);

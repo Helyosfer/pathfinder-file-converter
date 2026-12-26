@@ -105,7 +105,8 @@ async fn inspect(state: State<'_, AppState>, paths: Vec<String>) -> Result<Vec<F
     tauri::async_runtime::spawn_blocking(move || {
         let paths = inspect::expand(paths.into_iter().map(PathBuf::from).collect());
         let now = now();
-        let usage = lock(&usage);
+        // Kopyası: dosyalara bakılırken biten bir dönüşümün sonucu kilidi beklemesin.
+        let usage = lock(&usage).clone();
         paths
             .iter()
             .map(|p| inspect::inspect(p, &usage, now))

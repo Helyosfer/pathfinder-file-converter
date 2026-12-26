@@ -284,7 +284,7 @@ impl Shrink<'_> {
         ]));
         a.extend(keep_frame_times(0));
         let tmp = TempFile::create(self.dir)?;
-        a.extend(tail(Format::Gif, &tmp)?);
+        a.extend(tail(Format::Gif, &tmp, 0)?);
         let done = ffmpeg::run(
             &self.bin,
             Job {

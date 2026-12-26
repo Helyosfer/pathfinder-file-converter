@@ -32,6 +32,8 @@ pub enum ConvertError {
     ReadOnly,
     #[error("the disk is full")]
     NoSpace,
+    #[error("the computer does not have enough memory")]
+    Memory,
     #[error("the result could not be written")]
     Write,
     #[error("cancelled")]
@@ -80,6 +82,12 @@ pub enum ConvertError {
     /// Küçültülecek resim hareketli ve hareketi korunamıyor.
     #[error("the picture is animated")]
     Animated,
+    /// Düz metinde altyazı yapılacak süre yazmıyor.
+    #[error("the text has no times")]
+    NoTimes,
+    /// Altyazı dosyasında gösterilecek yazı yok.
+    #[error("the file has no subtitles")]
+    NoSubtitles,
 }
 
 impl ConvertError {
@@ -99,6 +107,7 @@ impl ConvertError {
             ConvertError::Encode => "encode",
             ConvertError::ReadOnly => "readOnly",
             ConvertError::NoSpace => "noSpace",
+            ConvertError::Memory => "memory",
             ConvertError::Write => "write",
             ConvertError::Cancelled => "cancelled",
             ConvertError::AlreadySmall => "alreadySmall",
@@ -115,6 +124,8 @@ impl ConvertError {
             ConvertError::Cover => "cover",
             ConvertError::ManyPages => "manyPages",
             ConvertError::Animated => "animated",
+            ConvertError::NoTimes => "noTimes",
+            ConvertError::NoSubtitles => "noSubtitles",
         }
     }
 

@@ -1,7 +1,7 @@
 import type { Format, Kind, Lang, PerfLevel, Profile, Settings } from '../../lib/ipc';
 import { pathParts } from '../../lib/platform';
 
-export const KINDS: Kind[] = ['image', 'video', 'audio', 'pdf', 'document'];
+export const KINDS: Kind[] = ['image', 'video', 'audio', 'subtitle', 'pdf', 'document'];
 
 /** Arka uçtaki varsayılanların aynısı: düşük düzey, henüz yapılandırılmamış. */
 export function defaultSettings(): Settings {
@@ -62,6 +62,7 @@ export const PROFILE_TARGETS: Record<Kind, Format[]> = {
   audio: ['mp3', 'wav', 'flac', 'ogg', 'm4a'],
   pdf: ['jpeg', 'png', 'webp'],
   document: ['pdf', 'epub'],
+  subtitle: ['srt', 'vtt', 'ass', 'txt'],
 };
 
 const LABELS: Partial<Record<Format, string>> = { jpeg: 'JPG' };

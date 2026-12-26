@@ -72,6 +72,19 @@ impl Tags {
         }
     }
 
+    /// Şarkıyı tanıtan bir alan (ad, sanatçı, albüm …) var mı.
+    pub(crate) fn song_details(&self) -> bool {
+        let text = [
+            &self.title,
+            &self.artist,
+            &self.album,
+            &self.album_artist,
+            &self.genre,
+            &self.composer,
+        ];
+        text.iter().any(|t| t.is_some()) || self.track.is_some() || self.disc.is_some()
+    }
+
     /// Boş alanları doldurur; önce gelen kazanır (MP3'te ID3v2, sondaki kısaltılmış ID3v1'den
     /// önce okunur).
     fn merge(&mut self, c: &MetadataContainer) {

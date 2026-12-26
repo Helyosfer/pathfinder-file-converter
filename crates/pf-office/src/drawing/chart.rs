@@ -7,6 +7,7 @@ mod cartesian;
 mod round;
 mod scale;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -565,8 +566,8 @@ impl Cx<'_> {
         let shown = |c: Option<&str>| self.show(v, c.unwrap_or(&s.code));
         let part = || {
             let code = l.code.as_deref().filter(|c| c.contains('%'));
-            let code = code.unwrap_or(numfmt::builtin(9, self.kit.locale));
-            self.show(share.unwrap_or(0.0), code)
+            let code = code.map_or_else(|| numfmt::builtin(9, self.kit.locale), Cow::from);
+            self.show(share.unwrap_or(0.0), &code)
         };
         if let Some(t) = tag.and_then(|t| t.text.as_ref()) {
             let t = t
@@ -600,7 +601,8 @@ impl Cx<'_> {
             (Some(j), _) => j,
             (None, _) if l.category && l.percent && words.len() == 2 => "\n",
             (None, Locale::Tr) => "; ",
-            (None, Locale::En) => ", ",
+            (None, Locale::Other(r)) if r.list == ';' => "; ",
+            (None, Locale::En | Locale::Other(_)) => ", ",
         };
         (!words.is_empty()).then(|| (words.join(join), style, l.spot))
     }
@@ -792,7 +794,7 @@ impl Cx<'_> {
             title: n.kid("title").and_then(|t| {
                 let auto = match self.kit.locale {
                     Locale::Tr => "Eksen Başlığı",
-                    Locale::En => "Axis Title",
+                    Locale::En | Locale::Other(_) => "Axis Title",
                 };
                 self.title(t, self.base.size, Some(auto))
             }),
@@ -1369,7 +1371,7 @@ pub(crate) fn chart(root: Node, w: f64, h: f64, kit: Kit) -> Option<String> {
         (Some(t), gone) => {
             let auto = auto.unwrap_or(match kit.locale {
                 Locale::Tr => "Grafik Başlığı".into(),
-                Locale::En => "Chart Title".into(),
+                Locale::En | Locale::Other(_) => "Chart Title".into(),
             });
             cx.title(t, size, (!gone).then_some(auto.as_str()))
         }

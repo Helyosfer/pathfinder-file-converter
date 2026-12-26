@@ -131,6 +131,10 @@ impl<W: Write + Seek> Encoder<W> {
 }
 
 impl<W: Write + Seek> super::Encoder for Encoder<W> {
+    fn merges_channels(&self) -> bool {
+        self.mix.merges()
+    }
+
     fn write(&mut self, samples: &[i32]) -> Result<(), ConvertError> {
         let bits = self.bits;
         let mixed = self.mix.apply(samples);

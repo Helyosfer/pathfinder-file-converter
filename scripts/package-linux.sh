@@ -136,7 +136,9 @@ python3 scripts/gen-licenses.py --collect-notices "$NOTICES_DIR"
 
 LAME_VER="$(sed -n 's/^VER="\([^"]*\)"/\1/p' scripts/build-lame.sh | head -1)"
 LAME_SHA="$(sed -n 's/^SHA="\([0-9a-f]\{64\}\)"/\1/p' scripts/build-lame.sh | head -1)"
-FF_PATCHES="$(find scripts/ffmpeg/patches -name '*.patch' | wc -l)"
+# "From <commit>" ile başlayanlar FFmpeg deposundan, ötekiler bizim eklerimiz.
+FF_PATCHES="$(head -qn1 scripts/ffmpeg/patches/*.patch | grep -c '^From ')"
+FF_OWN="$(head -qn1 scripts/ffmpeg/patches/*.patch | grep -vc '^From ')"
 FF_VER="$(sed -n 's/.*"ffmpeg|\([^|]*\)|.*/\1/p' scripts/build-ffmpeg.sh | head -1)"
 FF_SHA="$(sed -n 's/.*"ffmpeg|[^|]*|[^|]*|[^|]*|\([0-9a-f]\{64\}\)|.*/\1/p' scripts/build-ffmpeg.sh | head -1)"
 
@@ -205,7 +207,8 @@ Bundled LGPL & MPL Components Summary
 -------------------------------------
 1. pf-ffmpeg (standalone sidecar executable, LGPL-2.1-or-later)
    - FFmpeg ${FF_VER} (SHA-256: ${FF_SHA}) with ${FF_PATCHES} fixes taken from the
-     FFmpeg repository that are not in a release yet
+     FFmpeg repository that are not in a release yet and ${FF_OWN} addition of our own
+     (the drop_user_data filter, which removes camera records from copied video)
      (scripts/ffmpeg/patches in ${SRC_NAME}, listed in docs/ffmpeg.md).
    - Built with --disable-gpl --disable-nonfree --disable-version3
      --disable-network and only file/pipe protocols; the libopenh264 decoder
@@ -265,14 +268,14 @@ Type=Application
 Name=Pathfinder
 GenericName=File Converter
 GenericName[tr]=Dosya Dönüştürücü
-Comment=Convert images, PDFs, Office documents, audio, and video locally
-Comment[tr]=Görsel, PDF, Office belgesi, ses ve video dosyalarını yerelde dönüştür
+Comment=Convert images, PDFs, Office documents, audio, video, and subtitles locally
+Comment[tr]=Görsel, PDF, Office belgesi, ses, video ve altyazı dosyalarını yerelde dönüştür
 Exec=${exec_cmd}
 Icon=pathfinder
 Terminal=false
 StartupWMClass=pathfinder
 Categories=Utility;
-Keywords=convert;converter;compress;merge;heic;avif;jxl;pdf;word;excel;powerpoint;docx;xlsx;pptx;odt;ods;epub;mp3;flac;mp4;video;dönüştür;küçült;birleştir;
+Keywords=convert;converter;compress;merge;heic;avif;jxl;pdf;word;excel;powerpoint;docx;xlsx;pptx;odt;ods;epub;mp3;flac;mp4;video;subtitle;srt;vtt;ass;altyazı;dönüştür;küçült;birleştir;
 EOF
   desktop-file-validate "$dst"
 }
@@ -385,9 +388,10 @@ Homepage: https://github.com/Helyosfer/pathfinder-file-converter
 Depends: libc6 (>= ${MAX_GLIBC}), libwebkit2gtk-4.1-0, libgtk-3-0, libsoup-3.0-0, libdbus-1-3, libglib2.0-0, libcairo2, libgdk-pixbuf-2.0-0
 Description: Local-first drag-and-drop file converter
  Pathfinder converts and compresses images (PNG, JPEG, WebP, AVIF, HEIC, JXL,
- SVG), PDFs, audio (MP3, WAV, FLAC, OGG, M4A), and video (MP4, MOV, MKV, WebM,
- AVI, GIF). It turns Office and OpenDocument files (DOCX, XLSX, PPTX, ODT, ODS)
- into PDFs, Word and ODT files into e-books (EPUB), and merges or splits PDFs.
+ SVG), PDFs, audio (MP3, WAV, FLAC, OGG, M4A), video (MP4, MOV, MKV, WebM, AVI,
+ GIF), and subtitles (SRT, WebVTT, ASS). It turns Office and OpenDocument files
+ (DOCX, XLSX, PPTX, ODT, ODS) into PDFs, Word and ODT files into e-books (EPUB),
+ and merges or splits PDFs.
  Everything runs locally; your files stay on your computer. Cisco's optional
  OpenH264 component is not included; it is downloaded from Cisco only if you
  ask.

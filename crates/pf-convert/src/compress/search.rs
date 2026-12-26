@@ -9,6 +9,9 @@
 //! o tahmine göre küçültülür (piksel sayısı ile boyut arasındaki ilişki son iki ölçekten
 //! öğrenilir). En kısa kenar 320 piksele inince eşik aranmaz: sığan en iyi kalite alınır.
 //!
+//! Eşiği tutturan sonuç ekranı doldurmayacak kadar küçük kaldıysa ([`SCREEN_PX`]), yolda bulunan
+//! daha büyük ama daha düşük kaliteli sonuçlarla ekran boyunda karşılaştırılır (`Search::pick`).
+//!
 //! Kalite araması örnek mozaik üzerinde yapılır (`metric::Sample`); her adımda birkaç kalite
 //! değeri paralel denenir. Bulunan değer tam resimle doğrulanır; tahmin tutmazsa düzeltilir.
 //!
@@ -44,6 +47,12 @@ use crate::{Control, ConvertError};
 pub(super) const MIN_SCORE: f64 = 65.0;
 /// Küçültmede en kısa kenarın inebileceği en küçük değer.
 pub(super) const MIN_SIDE: u32 = 320;
+/// Ekranı dolduran boy. Bundan küçük sonuç ekranda büyütülerek gösterilir ve küçültmenin sildiği
+/// ayrıntı görülür; büyük sonuçta görülmez.
+const SCREEN_PX: f64 = 1_600_000.0;
+/// Ekran boyundaki karşılaştırmada eşiği tutturan sonuca tanınan pay: yakınlaştırınca bozulması
+/// görülen daha büyük resim, ancak ekranda belirgin biçimde daha iyiyse seçilir.
+const CLEAN_BONUS: f64 = 5.0;
 /// En çok kaç ölçek denenir.
 const MAX_STEPS: usize = 12;
 /// Örnek mozaiğin alanı. AVIF kodlaması ~10 kat yavaş olduğundan örneği küçük.
@@ -79,9 +88,8 @@ struct Cand {
 
 impl Cand {
     /// Tercih sırası: iyi olan, sonra büyük ölçek, sonra büyük dosya (daha yüksek kalite).
-    fn better_than(&self, o: &Cand) -> bool {
+    fn rank(&self) -> (bool, f64, bool, usize) {
         (self.good, self.scale, self.lossless, self.bytes.len())
-            > (o.good, o.scale, o.lossless, o.bytes.len())
     }
 }
 
@@ -91,11 +99,11 @@ pub(crate) fn run(job: Job<'_>) -> Result<Found, ConvertError> {
     let mut s = Search {
         job: &job,
         img8: converted.as_ref().unwrap_or(&job.image),
-        best: None,
+        found: Vec::new(),
         shown: Cell::new(0.1),
     };
     s.run()?;
-    let best = s.best.ok_or(ConvertError::CannotReach)?;
+    let best = s.pick()?.ok_or(ConvertError::CannotReach)?;
     let method = if best.scale < 1.0 {
         Method::Resized
     } else if best.lossless {
@@ -113,7 +121,8 @@ struct Search<'a> {
     job: &'a Job<'a>,
     /// Kayıplı adımlar ve küçültme için 8 bitlik hâl.
     img8: &'a DynamicImage,
-    best: Option<Cand>,
+    /// Sınıra sığan sonuçlar.
+    found: Vec<Cand>,
     shown: Cell<f32>,
 }
 
@@ -141,10 +150,10 @@ impl Search<'_> {
             let at_floor = scale <= floor * 1.0001;
             let needed = self.at_scale(scale, at_floor)?;
             self.tick();
-            if self.best.as_ref().is_some_and(|b| b.good) || at_floor {
+            if self.best().is_some_and(|b| b.good) || at_floor {
                 break;
             }
-            if self.out_of_time() && self.best.is_some() {
+            if self.out_of_time() && !self.found.is_empty() {
                 break;
             }
             let pixels = f64::from(w) * f64::from(h) * scale * scale;
@@ -164,7 +173,7 @@ impl Search<'_> {
     /// ilişkiyle bir kez daha büyük bir ölçek denenir.
     fn refine(&mut self, history: &[(f64, f64)], w: u32, h: u32) -> Result<(), ConvertError> {
         let limit = self.job.limit as f64;
-        let (Some(&(missed_px, missed)), Some(best)) = (history.last(), &self.best) else {
+        let (Some(&(missed_px, missed)), Some(best)) = (history.last(), self.best()) else {
             return Ok(());
         };
         let size = best.bytes.len() as f64;
@@ -195,10 +204,45 @@ impl Search<'_> {
         }
     }
 
-    fn offer(&mut self, c: Cand) {
-        if self.best.as_ref().is_none_or(|b| c.better_than(b)) {
-            self.best = Some(c);
+    fn best(&self) -> Option<&Cand> {
+        self.found
+            .iter()
+            .max_by(|a, b| a.rank().partial_cmp(&b.rank()).expect("ölçek sayıdır"))
+    }
+
+    /// Bulunanlardan yazılacak olan: eşiği tutturan en büyük sonuç. O, ekranı doldurmuyorsa ya da hiç
+    /// yoksa, daha büyük sonuçlarla birlikte ekran boyunda kaynağa benzerliğine bakılır. Renk
+    /// kenarları çok olan ayrıntılı fotoğrafta (gökyüzü önünde yapraklar) eşiği yalnız en küçük boy
+    /// tutturur: 24 MP'lik resim 480×320'ye iniyor, ekranda bulanık kalıyordu.
+    fn pick(&mut self) -> Result<Option<Cand>, ConvertError> {
+        let Some((good, scale)) = self.best().map(|b| (b.good, b.scale)) else {
+            return Ok(None);
+        };
+        let area = f64::from(self.img8.width()) * f64::from(self.img8.height());
+        let fills = scale >= 1.0 || area * scale * scale >= SCREEN_PX;
+        let mut rivals = std::mem::take(&mut self.found);
+        rivals.sort_by(|a, b| b.rank().partial_cmp(&a.rank()).expect("ölçek sayıdır"));
+        // En iyi başta. Eşiği tutturanlardan yalnız o yarışır.
+        rivals.dedup_by(|b, a| a.good && b.good);
+        rivals.retain(|c| !good || c.scale >= scale);
+        if (good && fills) || rivals.len() == 1 {
+            return Ok(rivals.into_iter().next());
         }
+        let k = (SCREEN_PX / area).sqrt().min(1.0);
+        let (w, h) = scaled_size(self.img8.width(), self.img8.height(), k);
+        let on_screen = |i: &DynamicImage| i.resize_exact(w, h, FilterType::Lanczos3);
+        let source = on_screen(self.img8);
+        let mut chosen: Option<(f64, Cand)> = None;
+        for c in rivals {
+            self.check()?;
+            let bonus = if c.good { CLEAN_BONUS } else { 0.0 };
+            let shown = on_screen(&codec::decode(&c.bytes, self.job.to)?);
+            let s = score(&source, &shown) + bonus;
+            if chosen.as_ref().is_none_or(|(b, _)| s > *b) {
+                chosen = Some((s, c));
+            }
+        }
+        Ok(chosen.map(|(_, c)| c))
     }
 
     fn fits(&self, n: usize) -> bool {
@@ -270,7 +314,7 @@ impl Search<'_> {
             self.check()?;
             needed_true = bytes.len() as f64;
             if self.fits(bytes.len()) {
-                self.offer(Cand {
+                self.found.push(Cand {
                     bytes,
                     scale,
                     lossless: true,
@@ -304,7 +348,7 @@ impl Search<'_> {
                 self.check()?;
                 needed_true = bytes.len() as f64;
                 if self.fits(bytes.len()) {
-                    self.offer(Cand {
+                    self.found.push(Cand {
                         bytes,
                         scale,
                         lossless: false,
@@ -314,7 +358,7 @@ impl Search<'_> {
                 }
             }
         }
-        if self.out_of_time() && self.best.is_some() {
+        if self.out_of_time() && !self.found.is_empty() {
             return Ok(Some(needed_true));
         }
 
@@ -345,7 +389,7 @@ impl Search<'_> {
             needed_pal = bytes.len() as f64;
             if self.fits(bytes.len()) {
                 let s = score(&reference8, &sample.take(&q.preview()));
-                self.offer(Cand {
+                self.found.push(Cand {
                     bytes,
                     scale,
                     lossless: false,
@@ -436,7 +480,7 @@ impl Search<'_> {
             drop(decoded);
             self.check()?;
             let good = s >= MIN_SCORE;
-            self.offer(Cand {
+            self.found.push(Cand {
                 bytes,
                 scale,
                 lossless: false,
@@ -658,6 +702,65 @@ mod tests {
         assert!(w >= 426);
         // Kaynak zaten küçükse ona dokunulmaz.
         assert_eq!(scaled_size(200, 100, 1.0), (200, 100));
+    }
+
+    /// Yumuşak geçişler üstünde ince çizgiler.
+    fn picture() -> DynamicImage {
+        DynamicImage::ImageRgb8(image::RgbImage::from_fn(1200, 800, |x, y| {
+            let (fx, fy) = (f64::from(x), f64::from(y));
+            let wave = (fx / 37.0).sin() * (fy / 23.0).cos() * 60.0;
+            let line = if (x + 2 * y) % 41 < 2 { -70.0 } else { 0.0 };
+            let c = |base: f64| (base + wave + line).clamp(0.0, 255.0) as u8;
+            image::Rgb([c(90.0 + fx / 12.0), c(130.0), c(200.0 - fy / 8.0)])
+        }))
+    }
+
+    /// `(ölçek, kalite, eşiği tutturdu mu)` adaylarından seçilenin ölçeği.
+    fn picked(cands: &[(f64, u8, bool)]) -> f64 {
+        let image = picture();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let ctl = Control::new(&cancel, &|_| {});
+        let start = Instant::now();
+        let enc = Lossy::new(Format::Jpeg, 960_000);
+        let found = cands.iter().map(|&(scale, q, good)| {
+            let (w, h) = scaled_size(1200, 800, scale);
+            let small = image.resize_exact(w, h, FilterType::Lanczos3);
+            Cand {
+                bytes: enc.encode(&small, q).unwrap(),
+                scale,
+                lossless: false,
+                good,
+            }
+        });
+        let found = found.collect();
+        let job = Job {
+            image: image.clone(),
+            avif_exif: None,
+            to: Format::Jpeg,
+            limit: 1,
+            deadline: start + Duration::from_secs(60),
+            start,
+            ctl: &ctl,
+        };
+        let mut s = Search {
+            job: &job,
+            img8: &image,
+            found,
+            shown: Cell::new(0.1),
+        };
+        s.pick().unwrap().unwrap().scale
+    }
+
+    #[test]
+    fn among_rough_results_the_one_that_looks_best_on_screen_wins() {
+        // En büyüğü bloklara bölünmüş; yarı boydaki ekranda daha iyi.
+        assert_eq!(picked(&[(1.0, Q_MIN, false), (0.5, 75, false)]), 0.5);
+        // Küçüğü eşiği tuttursa da ekranda bulanık kalıyor.
+        assert_eq!(picked(&[(0.8, 80, false), (0.4, 95, true)]), 0.8);
+        // Ekranda yakın görünüyorlarsa temiz olan seçilir.
+        assert_eq!(picked(&[(0.8, 60, false), (0.78, 60, true)]), 0.78);
+        // Bütün boyda eşiği tutturan sonuç her zaman kazanır.
+        assert_eq!(picked(&[(0.5, 90, false), (1.0, 60, true)]), 1.0);
     }
 
     #[test]

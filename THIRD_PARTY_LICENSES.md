@@ -14,9 +14,9 @@ bağımlılık bulunmaz.
 
 | Sınıf | Sayı | Dağıtılan Paketler | Açıklama |
 |---|---:|---|---|
-| 1. Ana uygulamaya statik bağlanan Rust/yerel kod | 614 | `.tar.gz`, `AppImage`, `.deb` | `cargo tree --target x86_64-unknown-linux-gnu -e normal` (proc-macro hariç) |
+| 1. Ana uygulamaya statik bağlanan Rust/yerel kod | 615 | `.tar.gz`, `AppImage`, `.deb` | `cargo tree --target x86_64-unknown-linux-gnu -e normal` (proc-macro hariç) |
 | 2. Tauri arayüzüne gömülen JS/CSS/fontlar | 10 | `.tar.gz`, `AppImage`, `.deb` | React, React DOM, IBM Plex Sans (OFL-1.1), i18next, Tauri API |
-| 3. Ayrı yan ikili `pf-ffmpeg` bileşenleri | 11 | `.tar.gz`, `AppImage`, `.deb` | FFmpeg 9.1 (LGPL-2.1+), henüz sürüme girmemiş 29 upstream düzeltmesiyle (`scripts/ffmpeg/patches`) + statik kodlayıcı/çözücüler |
+| 3. Ayrı yan ikili `pf-ffmpeg` bileşenleri | 11 | `.tar.gz`, `AppImage`, `.deb` | FFmpeg 9.1 (LGPL-2.1+), henüz sürüme girmemiş 29 upstream düzeltmesi ve 1 kendi ekimizle (`scripts/ffmpeg/patches`) + statik kodlayıcı/çözücüler |
 | 4. Ayrı yüklenen `libmp3lame.so.0` | 1 | `.tar.gz`, `AppImage`, `.deb` | Yamasız LAME 4.1 (LGPL-2.0+), `dlopen` ile dinamik yüklenir |
 | 5. AppImage çalışma zamanı ve statik kütüphaneleri | 7 | Yalnızca `AppImage` | `type2-runtime` 20251108 + musl, libfuse 3.15.0 (LGPL-2.1), squashfuse, zstd, zlib, mimalloc |
 | 6. Yalnızca derleme/test/diğer hedef araçları | 407 | Dağıtılmaz | proc-macro, build/dev crate'ler, npm devDependencies (`lightningcss` vb.), `meson`/`ninja` |
@@ -29,11 +29,11 @@ bağımlılık bulunmaz.
 - **LAME 4.1** — **LGPL-2.0-or-later** (`SHA-256: 9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11`)
 - Üst kaynak: https://downloads.sourceforge.net/project/lame/lame/4.1/lame-4.1.tar.gz
 - Ana `pathfinder` ikilisine statik bağlanmaz; çalışma zamanında `dlopen` ile yüklenir ve kullanıcı tarafından uyumlu bir derlemeyle değiştirilebilir.
-- Özgün metin: `licenses/lame/lame-4.1-COPYING`; karşılık kaynak arşivi: `pathfinder-0.2.0-corresponding-source.tar.gz`.
+- Özgün metin: `licenses/lame/lame-4.1-COPYING`; karşılık kaynak arşivi: `pathfinder-0.2.1-corresponding-source.tar.gz`.
 
 ### B. `pf-ffmpeg` Yan İkilisi (`scripts/build-ffmpeg.sh`)
 
-`pf-ffmpeg`, ana sürece bağlanmayan ayrı bir yürütülebilir yan ikilidir (`--disable-gpl`, `--disable-nonfree`, `--disable-version3`, `--disable-network`, yalnızca `file`/`pipe`). Özgün lisans metinleri ve `buildconf.txt` her pakette `licenses/ffmpeg/` altında, tam karşılık kaynaklar `pathfinder-0.2.0-corresponding-source.tar.gz` içinde sunulur.
+`pf-ffmpeg`, ana sürece bağlanmayan ayrı bir yürütülebilir yan ikilidir (`--disable-gpl`, `--disable-nonfree`, `--disable-version3`, `--disable-network`, yalnızca `file`/`pipe`). Özgün lisans metinleri ve `buildconf.txt` her pakette `licenses/ffmpeg/` altında, tam karşılık kaynaklar `pathfinder-0.2.1-corresponding-source.tar.gz` içinde sunulur.
 
 | Bileşen | Sürüm | Lisans | Üst Kaynak | Arşiv SHA-256 |
 |---|---|---|---|---|
@@ -60,7 +60,7 @@ bağımlılık bulunmaz.
 ### C. AppImage Çalışma Zamanı (Yalnızca `.AppImage` — `type2-runtime` 20251108)
 
 - İkili SHA-256: `2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d` | Kaynak arşivi SHA-256: `4c4f6df4647c9f01f871d7edd3716d8aeeffda9d22ffbebe3fccd95a6ab52c95`
-- Özgün tam lisans metni (`Copyright (c) 2004-23 probonopd` ve üçüncü taraf listesi dahil) ile tüm statik kütüphane bildirimleri `licenses/appimage/` altında, `type2-runtime` + `libfuse 3.15.0` + `squashfuse 0.5.2` karşılık kaynakları ve yeniden bağlama adımları `pathfinder-0.2.0-corresponding-source.tar.gz` içinde sunulur.
+- Özgün tam lisans metni (`Copyright (c) 2004-23 probonopd` ve üçüncü taraf listesi dahil) ile tüm statik kütüphane bildirimleri `licenses/appimage/` altında, `type2-runtime` + `libfuse 3.15.0` + `squashfuse 0.5.2` karşılık kaynakları ve yeniden bağlama adımları `pathfinder-0.2.1-corresponding-source.tar.gz` içinde sunulur.
 
 | Bileşen | Sürüm | Lisans | Özgün Bildirim Dosyası (`licenses/appimage/`) |
 |---|---|---|---|
@@ -109,7 +109,7 @@ Aynı motora gömülen, başka projelerden alınmış veri tabloları (`crates/p
 
 ### B. Dağıtılan Linux Çalışma Zamanı MPL-2.0 Bileşenleri (MPL-2.0 §3.2)
 
-Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paketi aşağıdadır. Pathfinder bu paketlerin hiçbirinde kaynak dosyası değişikliği yapmaz (`modifications: none`); her paketin tam kaynak arşivi aşağıdaki sabitlenmiş crates.io adreslerinden ve `pathfinder-0.2.0-corresponding-source.tar.gz` içindeki `mpl-crates/` dizininden erişilebilir.
+Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paketi aşağıdadır. Pathfinder bu paketlerin hiçbirinde kaynak dosyası değişikliği yapmaz (`modifications: none`); her paketin tam kaynak arşivi aşağıdaki sabitlenmiş crates.io adreslerinden ve `pathfinder-0.2.1-corresponding-source.tar.gz` içindeki `mpl-crates/` dizininden erişilebilir.
 *(Not: `1` derleme-zamanı proc-macro crate'i [`cssparser-macros`] ve `12` yalnızca geliştirme/derleme aracı npm paketi [`lightningcss*`] son ikiliye gömülmez.)*
 
 | Crate | Sürüm | Değişiklik | Kaynak Arşivi (crates.io) |
@@ -142,7 +142,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 - **Independent JPEG Group (IJG):** `mozjpeg` (0.10.13), `mozjpeg-sys` (2.2.3) — *"This software is based in part on the work of the Independent JPEG Group."*
 - **Unicode-3.0** (`https://www.unicode.org/license.txt`): `icu_*`, `unicode-normalization`, `yoke`, `zerovec` vb. (özgün metinler `licenses/app/notices/` içinde).
 
-## 3. Ana Uygulamaya Statik Bağlanan Rust Bağımlılıkları (`x86_64-unknown-linux-gnu`, 614 paket)
+## 3. Ana Uygulamaya Statik Bağlanan Rust Bağımlılıkları (`x86_64-unknown-linux-gnu`, 615 paket)
 
 | Paket | Sürüm | SPDX İfadesi | Seçilen Lisans |
 |---|---|---|---|
@@ -218,6 +218,7 @@ Linux `x86_64` `pathfinder` ikilisine statik bağlanan **21** MPL-2.0 Rust paket
 | `cfb` | `0.14.0` | MIT | MIT |
 | `cfb` | `0.7.3` | MIT | MIT |
 | `cfg-if` | `1.0.5` | MIT OR Apache-2.0 | MIT |
+| `chardetng` | `1.0.0` | Apache-2.0 OR MIT | MIT |
 | `chinese-number` | `0.7.8` | MIT | MIT |
 | `chinese-variant` | `1.1.6` | MIT | MIT |
 | `ciborium` | `0.2.2` | Apache-2.0 | Apache-2.0 |

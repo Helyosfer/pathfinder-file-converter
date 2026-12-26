@@ -22,7 +22,7 @@ const HALF_LIFE_DAYS: f64 = 30.0;
 const FILE_NAME: &str = "usage.json";
 const VERSION: u32 = 1;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Data {
     version: u32,
     routes: BTreeMap<String, Entry>,
@@ -35,7 +35,7 @@ struct Entry {
     at: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Usage {
     file: Option<PathBuf>,
     data: Data,

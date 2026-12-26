@@ -14,7 +14,7 @@ use super::style::{ordinal, Counters, Edges, LineRule, Numbering, ParaProps, Run
 use super::symbol::{lost, symbols};
 use crate::package::{Package, Rel};
 use crate::typeset::{
-    fit_font, is_rtl, lit, map_font, pt, rgb, Fonts, Images, LineMetrics, SYMBOLS,
+    fit_font, invisible, is_rtl, lit, map_font, pt, rgb, Fonts, Images, LineMetrics, SYMBOLS,
 };
 use crate::warning::{Warning, Warnings};
 use crate::xlsx::styles::Palette;
@@ -2358,7 +2358,7 @@ impl<'a, 'w> Writer<'a, 'w> {
         for (t, r, other) in parts {
             let known = self.warn.has(Warning::FontSubstituted);
             out += &self.piece(&t, &r, pp);
-            if t.trim().is_empty() {
+            if invisible(&t) {
                 self.warn.unseen_font(known);
             } else if other {
                 self.warn.add(Warning::FontSubstituted);

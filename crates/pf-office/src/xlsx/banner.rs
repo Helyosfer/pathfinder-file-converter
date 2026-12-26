@@ -122,10 +122,11 @@ impl Writer<'_, '_> {
                     if let Some(serial) = self.printing.now.map(|n| n.serial()) {
                         let code = match (k.eq_ignore_ascii_case(&'D'), self.env.locale) {
                             (true, l) => numfmt::builtin(14, l),
-                            (false, Locale::En) => "h:mm AM/PM",
-                            (false, Locale::Tr) => "hh:mm",
+                            (false, Locale::En) => "h:mm AM/PM".into(),
+                            (false, Locale::Other(r)) => r.clock().into(),
+                            (false, Locale::Tr) => "hh:mm".into(),
                         };
-                        text += &numfmt::number(serial, code, self.env.locale, false).text;
+                        text += &numfmt::number(serial, &code, self.env.locale, false).text;
                     }
                 }
                 other => {

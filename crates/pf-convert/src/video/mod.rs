@@ -40,7 +40,7 @@ mod settings;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
-use pf_core::Format;
+use pf_core::{Format, Recording};
 
 use crate::openh264::H264Codec;
 use crate::write::TempFile;
@@ -73,43 +73,69 @@ pub(crate) fn convert(
     let bin = ffmpeg::locate()?;
     let rep = Reporter::new(ctl, 0.05);
     let video_src = from.kind() == pf_core::Kind::Video;
-    let input = Input {
+    let mut input = Input {
         demuxer: demuxer(from).ok_or(ConvertError::Unsupported)?,
         file: ffmpeg::file_arg(src)?,
+        len: std::fs::metadata(src).map_or(0, |m| m.len()),
+        skip: 0,
+        mend: true,
         keep_metadata,
     };
-    let probe =
-        probe::parse(&ffmpeg::probe(&bin, &input.args(None), ctl)?).ok_or(ConvertError::Decode)?;
+    let probe = look(&bin, &mut input, from, src, ctl)?;
     ctl.check()?;
 
-    let mut notes = missing(&probe, to);
+    let mut notes = missing(&probe, to, keep_metadata);
     let path = match to {
         Format::Gif => gif(&bin, &input, &probe, &rep, dir, stem)?,
         Format::Mp3 | Format::Wav | Format::Flac | Format::Ogg if video_src => {
             let out = audio_via_flac(&bin, &input, &probe, to, ctl, &rep, dir, stem)?;
+            let more = out.notes.iter().filter(|n| !notes.contains(n));
+            let notes = notes.iter().chain(more).copied().collect();
             return Ok(Output { notes, ..out });
         }
-        Format::M4a => m4a(&bin, &input, &probe, video_src, &rep, dir, stem)?,
+        Format::M4a => {
+            if probe.audio().is_some_and(|a| merges_channels(to, a, true)) {
+                notes.push("surround");
+            }
+            m4a(&bin, &input, &probe, video_src, &rep, dir, stem)?
+        }
         Format::Mp4 | Format::Mov | Format::Mkv | Format::Webm | Format::Avi => {
             let enc = Encoders { hw, h264 };
             let texts = probe
                 .subtitles()
                 .any(|s| subtitle_codec(to, &s.codec).is_some());
             let mut done = Err(ConvertError::Decode);
-            // Bozuk altyazı videoyu düşürmesin: önce altyazısız, sonra kodlanarak yeniden denenir.
-            for (copy, subtitles) in [(true, true), (true, false), (false, true), (false, false)] {
-                if (!subtitles && !texts) || (!copy && !copies_any(&probe, to)) {
+            let mut ways = vec![(true, true)];
+            if copies_picture(&probe, to) && copies_sound(&probe, to) {
+                // Tek bir bozuk ses paketi kopyayı durdurur: görüntü yine olduğu gibi geçsin.
+                ways.push((true, false));
+            }
+            if copies_picture(&probe, to) || copies_sound(&probe, to) {
+                ways.push((false, false));
+            }
+            // Bozuk altyazı da videoyu düşürmesin: her yol önce altyazılı, sonra altyazısız denenir.
+            for ((picture, sound), subtitles) in
+                ways.into_iter().flat_map(|w| [(w, true), (w, false)])
+            {
+                if !subtitles && !texts {
                     continue;
                 }
-                let how = How { copy, subtitles };
+                let how = How {
+                    picture,
+                    sound,
+                    subtitles,
+                };
                 done = container(&bin, &input, &probe, to, how, &rep, dir, stem, enc);
                 if done != Err(ConvertError::Decode) {
                     break;
                 }
             }
-            let (path, subtitles) = done?;
+            let (path, copied, subtitles) = done?;
             if texts && !subtitles && !notes.contains(&"subtitles") {
                 notes.push("subtitles");
+            }
+            if probe.audios().any(|a| merges_channels(to, a, copied)) {
+                notes.push("surround");
             }
             path
         }
@@ -125,13 +151,25 @@ pub(crate) fn convert(
 
 /// Kaynakta olup `to`'ya girmeyenler. Biçimin kendisinden belli olanlar (GIF'te ses, ses dosyasında
 /// görüntü) söylenmez.
-fn missing(p: &Probe, to: Format) -> Vec<&'static str> {
+fn missing(p: &Probe, to: Format, keep_metadata: bool) -> Vec<&'static str> {
     let sound = to.kind() == pf_core::Kind::Audio;
+    let audible = to != Format::Gif;
     let too_long = |d: f64| d > f64::from(GIF_MAX_SECONDS) + 0.5;
     let lost_text = |s: &Stream| subtitle_codec(to, &s.codec).is_none();
     [
         ("subtitles", !sound && p.subtitles().any(lost_text)),
-        ("otherAudio", sound && p.audios().count() > 1),
+        ("otherChannels", p.other_channels),
+        ("otherParts", p.other_parts),
+        (
+            "unreadableSound",
+            audible && !sound && p.audio().is_none() && p.unreadable_sounds,
+        ),
+        (
+            "otherAudio",
+            sound && p.audios().count() > 1
+                || audible && p.audio().is_some() && p.unreadable_sounds,
+        ),
+        ("songInfo", sound && p.song && !keep_metadata),
         ("coverArt", to != Format::Gif && p.cover()),
         (
             "afterThirtySeconds",
@@ -141,6 +179,57 @@ fn missing(p: &Probe, to: Format) -> Vec<&'static str> {
     .into_iter()
     .filter_map(|(code, lost)| lost.then_some(code))
     .collect()
+}
+
+/// Kaynağın akışları. Yayın kaydında (MPEG-TS) dosyanın başı yanıltabilir; her yerinden alınan örneklere de bakılır.
+fn look(
+    bin: &Path,
+    input: &mut Input,
+    from: Format,
+    src: &Path,
+    ctl: &Control<'_>,
+) -> Result<Probe, ConvertError> {
+    let mut dump = ffmpeg::probe(bin, &input.args(None), ctl)?;
+    let mut survey = Recording::default();
+    if from == Format::Ts {
+        survey = Recording::survey(src);
+        // Kaydın çoğunu tutan akış başta hiç görünmüyorsa uzun bir reklamın arkasındadır: oradan okunur.
+        if let Some(film) = survey.busiest().filter(|id| !probe::lists(&dump, *id)) {
+            input.skip = survey.start(src, film).unwrap_or(0);
+            let behind = ffmpeg::probe(bin, &input.args(None), ctl)?;
+            if probe::lists(&behind, film) {
+                dump = behind;
+            } else {
+                input.skip = 0;
+            }
+        }
+    }
+    // LCEVC katmanlı kayıtta ffmpeg 9.1 girişteki süzgeçten sonra hiç kare vermiyor.
+    input.mend = !dump.contains("Video: lcevc");
+    let mut p = probe::parse_recording(&dump, &survey).ok_or(ConvertError::Decode)?;
+    if from == Format::Ts {
+        p.other_parts |= input.skip > 0;
+        // Yayın düz görüntüyle başlayıp taramalıya dönebilir; süzgeç yalnız öyle işaretli karelere dokunur.
+        p.streams.iter_mut().for_each(|s| s.interlaced = true);
+        p.duration = p
+            .duration
+            .filter(|d| p.video().is_none() || plausible(*d, input.len));
+    }
+    Ok(p)
+}
+
+/// Zamanı baştan başlayan parçalar eklenmiş kayıtta ffmpeg 32 saniyeye 26 saat der: görüntü saniyede en az 8 KB
+/// tutmuyorsa süre bilinmiyor sayılır.
+fn plausible(seconds: f64, len: u64) -> bool {
+    len as f64 / seconds > 8000.0
+}
+
+/// Ses dosyasına çevrilecek ses.
+fn sound(p: &Probe) -> Result<&Stream, ConvertError> {
+    p.audio().ok_or(match p.unreadable_sounds {
+        true => ConvertError::UnsupportedCodec,
+        false => ConvertError::NoAudio,
+    })
 }
 
 /// Altyazının `to` kabına nasıl gireceği: olduğu gibi (`copy`) ya da kabın metin türüne çevrilerek.
@@ -168,6 +257,11 @@ fn subtitle_codec(to: Format, codec: &str) -> Option<&'static str> {
 struct Input {
     demuxer: &'static str,
     file: OsString,
+    /// Dosyanın boyu (bayt) ve başından atlanan bölümü ([`look`]).
+    len: u64,
+    skip: u64,
+    /// Yayın kaydında karelerin bozuk ya da eksik zamanı onarılsın mı.
+    mend: bool,
     /// Kaynağın genel etiketleri (konum, cihaz, çekim tarihi) taşınsın mı
     /// ([`crate::Options::keep_metadata`]).
     keep_metadata: bool,
@@ -193,6 +287,34 @@ impl Input {
     /// karelerinde (N-VOP) iki kare aynı zamanı alıyor, görüntü bir kare (40 ms) kayıyordu.
     fn args_with(&self, limit: Option<u32>, copy_video: bool) -> Vec<OsString> {
         let mut a = args(["-protocol_whitelist", "file", "-f", self.demuxer]);
+        if self.demuxer == "mpegts" {
+            // 4K kayıtta ses ilk megabaytlardan, sessiz açılışta ilk saniyelerden sonra gelir; ffmpeg'in kendi
+            // sınırları (5 MB, 7 sn) ona yetmiyor.
+            a.extend(args([
+                "-probesize",
+                "50000000",
+                "-analyzeduration",
+                "30000000",
+            ]));
+            // Çekişi zayıf yayında bir karenin gösterme zamanı bozulup saatlerce ileri yazılmış olabilir. Çözme
+            // zamanıyla arasında 10 sn'den çok fark olamaz; varsa çözme zamanı kullanılır. Zamanı hiç yazılmamış
+            // kareyi çözücü sıraya koyar, kopyada ise bir zaman verilmezse yazıcı reddeder.
+            let far = "gt(abs(PTS-DTS),10/TB)";
+            let time = if copy_video {
+                format!("if(eq(DTS,NOPTS),if(eq(PTS,NOPTS),PREV_OUTPTS+1,PTS),if(eq(PTS,NOPTS)+{far},DTS,PTS))")
+            } else {
+                format!("if(eq(PTS,NOPTS)+eq(DTS,NOPTS),PTS,if({far},DTS,PTS))")
+            };
+            if self.mend {
+                a.extend(args(["-bsf:v".to_string(), format!("setts=pts='{time}'")]));
+            }
+            if self.skip > 0 {
+                a.extend(args([
+                    "-skip_initial_bytes".to_string(),
+                    self.skip.to_string(),
+                ]));
+            }
+        }
         if copy_video && self.demuxer == "avi" {
             a.extend(args(["-fflags", "+genpts"]));
         }
@@ -210,6 +332,7 @@ fn demuxer(f: Format) -> Option<&'static str> {
         Format::Mp4 | Format::Mov | Format::M4a => "mov",
         Format::Mkv | Format::Webm => "matroska",
         Format::Avi => "avi",
+        Format::Ts => "mpegts",
         Format::Mp3 => "mp3",
         Format::Wav => "wav",
         Format::Flac => "flac",
@@ -258,6 +381,7 @@ fn audio_copy_ok(to: Format, codec: &str) -> bool {
             codec,
             "aac"
                 | "mp3"
+                | "mp2"
                 | "opus"
                 | "vorbis"
                 | "flac"
@@ -276,9 +400,17 @@ fn audio_copy_ok(to: Format, codec: &str) -> bool {
     }
 }
 
-fn copies_any(p: &Probe, to: Format) -> bool {
+fn copies_picture(p: &Probe, to: Format) -> bool {
     p.video().is_some_and(|v| video_copy_ok(to, &v.codec))
-        || p.audios().any(|a| audio_copy_ok(to, &a.codec))
+}
+
+fn copies_sound(p: &Probe, to: Format) -> bool {
+    p.audios().any(|a| sound_copy_ok(to, a))
+}
+
+/// AVI'de zaman yazmaz: sonradan başlayan ses kopyalanırsa öne kayar, başına sessizlik konarak kodlanır.
+fn sound_copy_ok(to: Format, a: &Stream) -> bool {
+    audio_copy_ok(to, &a.codec) && (to != Format::Avi || a.start < 0.04)
 }
 
 /// `-ad:<o> değer` çiftleri.
@@ -334,6 +466,32 @@ fn drop_untitled_chapters(p: &Probe, to: Format) -> Vec<OsString> {
     }
 }
 
+/// Ses ya da altyazıyı olduğu gibi geçirme. Kopya ilk "başlangıç noktası" paketini bekler; kimi yayın kaydında
+/// ses paketleri öyle işaretlenmemiştir ve hepsi atlanırdı (`copyinkf`).
+fn copy_all(o: usize) -> [OsString; 3] {
+    let [c, copy] = opt(o, "c", "copy");
+    [c, copy, format!("-copyinkf:{o}").into()]
+}
+
+/// Eski kameralar (AVCHD) ve araç kameraları çekim tarihini, konumu ve modeli görüntü akışının içine de yazar. Etiketler
+/// atılırken onlar da kopyadan çıkarılır (kendi süzgecimiz, `scripts/ffmpeg/patches/30-*`); karelere dokunulmaz.
+fn clean_picture(o: usize, v: &Stream, keep: bool) -> Vec<OsString> {
+    if keep || !matches!(v.codec.as_str(), "h264" | "hevc") {
+        return Vec::new();
+    }
+    opt(o, "bsf", "drop_user_data").into()
+}
+
+/// Taramalı görüntüde (TV yayını, eski kamera) karenin tek ve çift satırları farklı anlara aittir: kodlamadan önce
+/// tek kareye çevrilir. Kopyada dokunulmaz, oynatıcı kendisi çevirir.
+fn whole_frames(v: &Stream) -> &'static str {
+    if v.interlaced {
+        "bwdif=mode=send_frame:deint=interlaced,"
+    } else {
+        ""
+    }
+}
+
 /// Kodlayıcının zaman tabanı, süzgeç çıkışınınki (kaynağın zaman tabanı) olur. Varsayılanda
 /// ffmpeg onu kaynağın tahmini kare hızından türetir; değişken kare hızlı videoda (telefon
 /// videoları: ışığa göre 6–20 fps) tahmin ortalamaya düşer ve o ızgaraya sığmayan kareler
@@ -358,7 +516,8 @@ fn encode_video(
     // 4:2:0 ve çift kenar: H.264/MPEG-4 bunu ister, her oynatıcı açar. 10 bit SDR 8 bite iner;
     // HDR aynı adımda SDR BT.709'a eşlenir.
     let colors = tone_map.map_or(String::new(), |t| format!(":{}", t.scale_opts(true)));
-    let scale = format!("scale=w=trunc(iw/2)*2:h=trunc(ih/2)*2{colors}");
+    let whole = whole_frames(v);
+    let scale = format!("{whole}scale=w=trunc(iw/2)*2:h=trunc(ih/2)*2{colors}");
     // Kare zamanları kaynaktaki gibi kalır (AVI dışında; AVI sabit kare hızı ister).
     if to != Format::Avi {
         a.extend(keep_frame_times(o));
@@ -409,11 +568,26 @@ fn h264_grow(w: Option<u32>, h: Option<u32>) -> u32 {
     H264_MIN_SIDE.div_ceil(side.max(1))
 }
 
+/// Hedefin kodlayıcısına verilen en çok kanal.
+fn max_channels(to: Format) -> u32 {
+    if to == Format::Avi {
+        6
+    } else {
+        2
+    }
+}
+
+/// Akış yeniden kodlanırken kanalları birleştiriliyor mu (5.1 → stereo).
+fn merges_channels(to: Format, a: &Stream, allow_copy: bool) -> bool {
+    let copied = allow_copy && sound_copy_ok(to, a);
+    !copied && a.channels.is_some_and(|n| n > max_channels(to))
+}
+
 /// Ses akışını hedefin kodlayıcısıyla kodlama seçenekleri.
 fn encode_audio(o: usize, to: Format, a: &Stream) -> Vec<OsString> {
     let ch = a.channels.unwrap_or(2);
     let mut v = Vec::new();
-    let (enc, bitrate, max_ch) = match to {
+    let (enc, bitrate) = match to {
         Format::Webm => (
             OPUS_ENCODER,
             if ch == 1 {
@@ -421,7 +595,6 @@ fn encode_audio(o: usize, to: Format, a: &Stream) -> Vec<OsString> {
             } else {
                 OPUS_BITRATE_STEREO
             },
-            2,
         ),
         Format::Avi => (
             AC3_ENCODER,
@@ -430,7 +603,6 @@ fn encode_audio(o: usize, to: Format, a: &Stream) -> Vec<OsString> {
             } else {
                 AC3_BITRATE_STEREO
             },
-            6,
         ),
         _ => (
             AAC_ENCODER,
@@ -439,15 +611,23 @@ fn encode_audio(o: usize, to: Format, a: &Stream) -> Vec<OsString> {
             } else {
                 AAC_BITRATE_STEREO
             },
-            2,
         ),
     };
     v.extend(opt(o, "c", enc));
     v.extend(opt(o, "b", bitrate));
-    if ch > max_ch {
-        v.extend(opt(o, "ac", max_ch.to_string()));
+    if ch > max_channels(to) {
+        v.extend(opt(o, "ac", max_channels(to).to_string()));
     }
-    v.extend(opt(o, "filter", AUDIO_TIMELINE));
+    let from_the_start = if to == Format::Avi {
+        ":first_pts=0"
+    } else {
+        ""
+    };
+    v.extend(opt(
+        o,
+        "filter",
+        format!("{AUDIO_TIMELINE}{from_the_start}"),
+    ));
     v
 }
 
@@ -458,10 +638,29 @@ fn encode_audio(o: usize, to: Format, a: &Stream) -> Vec<OsString> {
 /// hiçbir şey değiştirmez (0,1 sn'den küçük sapmalar yalnızca birikince düzeltilir).
 const AUDIO_TIMELINE: &str = "aresample=async=1";
 
-/// Çıkış seçeneklerinin sonu: ilerleme, biçim, geçici dosya.
-fn tail(to: Format, tmp: &TempFile) -> Result<Vec<OsString>, ConvertError> {
+/// Kodlanacak görüntünün eni, boyu ve kare hızı.
+type Picture = (Option<u32>, Option<u32>, Option<f64>);
+
+/// Çıktının kestirilen boyu: kopyada kaynak kadar, kodlamada hedef bit hızı ve süre kadar (hangisi büyükse). Süresi
+/// bilinmeyen kaynağın çıktısı onun katları olabilir.
+fn output_size(source: u64, encoded: Option<Picture>, seconds: Option<f64>) -> u64 {
+    let bytes = |(w, h, fps)| match seconds {
+        Some(s) => (h264_bitrate(w, h, fps) as f64 / 8.0 * s) as u64,
+        None => source * 20,
+    };
+    source.max(encoded.map_or(0, bytes))
+}
+
+/// MP4 ve MOV'un dizini ancak sonda belli olur; başa almak için bütün dosya bir kez daha yazılır. Bundan büyük
+/// çıktıda sonda kalır: film boyunda hem süreyi hem diske yazılanı ikiye katlar, yavaş diskte iş o sırada
+/// sessiz kaldığı için donmuş sayılıp durdurulabilirdi. Oynatıcılar sondaki dizini de okur.
+const INDEX_FIRST_UP_TO: u64 = 256 << 20;
+
+/// Çıkış seçeneklerinin sonu: ilerleme, biçim, geçici dosya. `size`: çıktının kestirilen boyu.
+fn tail(to: Format, tmp: &TempFile, size: u64) -> Result<Vec<OsString>, ConvertError> {
     let mut a = Vec::new();
-    if matches!(to, Format::Mp4 | Format::Mov | Format::M4a) {
+    let indexed = matches!(to, Format::Mp4 | Format::Mov | Format::M4a);
+    if indexed && size <= INDEX_FIRST_UP_TO {
         // Dizin başa: web'de ve ağ sürücüsünde indirilmeden oynar.
         a.extend(args(["-movflags", "+faststart"]));
     }
@@ -509,8 +708,9 @@ fn decode_opts(v: &Stream, tone_map: Option<&hdr::ToneMap>) -> Vec<OsString> {
 /// Videonun hedef kaba hangi yolla yazılacağı.
 #[derive(Clone, Copy)]
 struct How {
-    /// Kabın taşıyabildiği akışlar kodlanmadan geçer.
-    copy: bool,
+    /// Kabın taşıyabildiği görüntü ve ses kodlanmadan geçer.
+    picture: bool,
+    sound: bool,
     subtitles: bool,
 }
 
@@ -527,7 +727,8 @@ fn cpu_needs_component(to: Format) -> bool {
     !cfg!(windows) && matches!(to, Format::Mp4 | Format::Mov | Format::Mkv)
 }
 
-/// Yazılan dosya ve taşınabilen altyazıların eksiksiz girip girmediği.
+/// Yazılan dosya, sesin kodlanmadan geçmesine izin verilip verilmediği ve taşınabilen altyazıların
+/// eksiksiz girip girmediği.
 #[allow(clippy::too_many_arguments)]
 fn container(
     bin: &Path,
@@ -539,12 +740,16 @@ fn container(
     dir: &Path,
     stem: &OsStr,
     enc: Encoders<'_>,
-) -> Result<(std::path::PathBuf, bool), ConvertError> {
-    let allow_copy = how.copy;
+) -> Result<(std::path::PathBuf, bool, bool), ConvertError> {
     let subtitles = std::cell::Cell::new(how.subtitles);
     let hw = enc.hw;
-    let copy_video = allow_copy && p.video().is_some_and(|v| video_copy_ok(to, &v.codec));
+    let copy_video = how.picture && copies_picture(p, to);
     let encoded = p.video().filter(|v| !copy_video && v.codec != "none");
+    let size = output_size(
+        input.len,
+        encoded.map(|v| (v.width, v.height, v.fps)),
+        p.duration,
+    );
     // CPU denemesi libopenh264 kullanacaksa bileşen gerekir. GPU denenemeyecekse (hedef, boyut,
     // ayar ya da kart) bileşensiz iş burada, ffmpeg ve geçici dosya açılmadan biter.
     let cpu_h264 = encoded.is_some() && cpu_needs_component(to);
@@ -601,6 +806,7 @@ fn container(
                 a.extend(map_stream(o, v, input.keep_metadata));
                 if copy_video {
                     a.extend(opt(o, "c", "copy"));
+                    a.extend(clean_picture(o, v, input.keep_metadata));
                     if v.codec == "hevc" && matches!(to, Format::Mp4 | Format::Mov) {
                         // Apple oynatıcıları HEVC'yi yalnızca `hvc1` etiketiyle açar.
                         a.extend(opt(o, "tag", "hvc1"));
@@ -611,13 +817,9 @@ fn container(
                 o += 1;
             }
             for s in p.audios() {
-                if s.codec == "none" {
-                    // ffmpeg'in tanımadığı ses: atlanır.
-                    continue;
-                }
                 a.extend(map_stream(o, s, input.keep_metadata));
-                if allow_copy && audio_copy_ok(to, &s.codec) {
-                    a.extend(opt(o, "c", "copy"));
+                if how.sound && sound_copy_ok(to, s) {
+                    a.extend(copy_all(o));
                 } else {
                     a.extend(encode_audio(o, to, s));
                 }
@@ -629,11 +831,14 @@ fn container(
             for s in p.subtitles().filter(|_| how.subtitles) {
                 if let Some(codec) = subtitle_codec(to, &s.codec) {
                     a.extend(map_stream(o, s, input.keep_metadata));
-                    a.extend(opt(o, "c", codec));
+                    match codec {
+                        "copy" => a.extend(copy_all(o)),
+                        _ => a.extend(opt(o, "c", codec)),
+                    }
                     o += 1;
                 }
             }
-            a.extend(tail(to, &tmp)?);
+            a.extend(tail(to, &tmp, size)?);
             // Bileşenin tanıtıcısı yalnızca libopenh264'lü CPU denemesine geçer, GPU'ya geçmez.
             let h264 = match gpu {
                 Some(_) => None,
@@ -652,6 +857,10 @@ fn container(
                 rep,
             )?;
             produced(&done, &tmp)?;
+            // Kopya ilk anahtar kareyi bekler: öyle bir karesi olmayan kayıtta yalnız ses yazılır.
+            if p.video().is_some() && done.frames == Some(0) {
+                return Err(ConvertError::Decode);
+            }
             subtitles.set(how.subtitles && !done.subtitles_lost);
             Ok(tmp)
         };
@@ -689,13 +898,15 @@ fn container(
             progress: &progress,
             ..*rep.control()
         };
-        let tried = attempt(Some(card), tmp, &Reporter::new(&ctl, 0.));
+        let rep_gpu = Reporter::new(&ctl, 0.).on_card(gpu::first_frame_limit());
+        let tried = attempt(Some(card), tmp, &rep_gpu);
         drop(slot);
         match tried {
             Ok(t) => t,
             Err(
                 ConvertError::Decode
                 | ConvertError::Encode
+                | ConvertError::Memory
                 | ConvertError::ReadOnly
                 | ConvertError::MissingComponent
                 | ConvertError::UnsupportedCodec,
@@ -713,7 +924,8 @@ fn container(
         cpu_codec()?;
         attempt(None, tmp, rep)?
     };
-    Ok((finished.commit(dir, stem, to)?, subtitles.get()))
+    let path = finished.commit(dir, stem, to)?;
+    Ok((path, how.sound, subtitles.get()))
 }
 
 fn m4a(
@@ -725,25 +937,29 @@ fn m4a(
     dir: &Path,
     stem: &OsStr,
 ) -> Result<std::path::PathBuf, ConvertError> {
-    let s = p.audio().ok_or(ConvertError::NoAudio)?;
-    if s.codec == "none" {
-        return Err(ConvertError::UnsupportedCodec);
-    }
+    let s = sound(p)?;
     let mut a = input.args(None);
     // Genel ve akış etiketleri yalnızca istenirse (ses dosyasının başlık, sanatçı, albüm … etiketleri
-    // dahil); kapak resmi hiç taşınmaz.
-    a.extend(input.global_metadata());
+    // dahil); kapak resmi hiç taşınmaz. OGG etiketlerini dosyada değil akışında tutar.
+    if input.keep_metadata && input.demuxer == "ogg" {
+        a.extend(args([
+            "-map_metadata:g".to_string(),
+            format!("0:s:{}", s.index),
+        ]));
+    } else {
+        a.extend(input.global_metadata());
+    }
     if video_src {
         a.extend(drop_untitled_chapters(p, Format::M4a));
     }
     a.extend(map_stream(0, s, input.keep_metadata));
     if audio_copy_ok(Format::M4a, &s.codec) {
-        a.extend(opt(0, "c", "copy"));
+        a.extend(copy_all(0));
     } else {
         a.extend(encode_audio(0, Format::M4a, s));
     }
     let tmp = TempFile::create(dir)?;
-    a.extend(tail(Format::M4a, &tmp)?);
+    a.extend(tail(Format::M4a, &tmp, 0)?);
     let done = ffmpeg::run(
         bin,
         Job {
@@ -775,10 +991,7 @@ fn audio_via_flac(
     dir: &Path,
     stem: &OsStr,
 ) -> Result<Output, ConvertError> {
-    let s = p.audio().ok_or(ConvertError::NoAudio)?;
-    if s.codec == "none" {
-        return Err(ConvertError::UnsupportedCodec);
-    }
+    let s = sound(p)?;
     // Kayıpsız kaynaktan 24 bit, kayıplıdan 16 bit (ses motorunun kuralı).
     let lossless = s.codec.starts_with("pcm_")
         || matches!(
@@ -804,7 +1017,7 @@ fn audio_via_flac(
     a.extend(opt(0, "sample_fmt", sample_fmt));
     a.extend(opt(0, "filter", AUDIO_TIMELINE));
     let flac = TempFile::create(dir)?;
-    a.extend(tail(Format::Flac, &flac)?);
+    a.extend(tail(Format::Flac, &flac, 0)?);
     let done = ffmpeg::run(
         bin,
         Job {
@@ -879,9 +1092,11 @@ fn gif(
         a.extend(input.args(limit));
         a
     };
-    let mut chain = String::new();
+    // `fps` iki kare arasındaki boşluğu doldurur: duraklamış kayıtta dakikalarca, zamanı bozuk karede saatlerce.
+    let steady = |fps: f64| format!("fps={fps},trim=end={GIF_MAX_SECONDS},");
+    let mut chain = String::from(whole_frames(v));
     if v.fps.is_none_or(|f| f > GIF_MAX_FPS + 0.01) {
-        chain.push_str(&format!("fps={GIF_MAX_FPS},"));
+        chain.push_str(&steady(GIF_MAX_FPS));
     }
     // Kare olmayan pikseller düzeltilir, sonra uzun kenar sınıra indirilir (büyütülmez). HDR
     // küçültmeyle aynı adımda (küçük karede, ucuz) SDR'ye eşlenir; çıktı paletin RGB'si.
@@ -903,7 +1118,7 @@ fn gif(
     a.extend(opt(
         0,
         "filter",
-        format!("{chain},fps={},format=bgra", palette_fps(seconds)),
+        format!("{chain},{}format=bgra", steady(palette_fps(seconds))),
     ));
     a.extend(args([
         "-c:0",
@@ -976,7 +1191,7 @@ fn gif(
     ]));
     a.extend(keep_frame_times(0));
     let tmp = TempFile::create(dir)?;
-    a.extend(tail(Format::Gif, &tmp)?);
+    a.extend(tail(Format::Gif, &tmp, 0)?);
     let done = ffmpeg::run(
         bin,
         Job {
@@ -1142,6 +1357,30 @@ esac
         );
     }
 
+    /// Dizini başa almak bütün dosyayı bir kez daha yazar: film boyundaki çıktıda sonda kalır.
+    #[test]
+    fn a_long_film_is_not_written_twice() {
+        let d = tempfile::tempdir().unwrap();
+        let tmp = TempFile::create(d.path()).unwrap();
+        let first = |to, size| {
+            let a = tail(to, &tmp, size).unwrap();
+            a.iter().any(|a| a == "+faststart")
+        };
+        const MB: u64 = 1 << 20;
+        for to in [Format::Mp4, Format::Mov] {
+            assert!(first(to, 200 * MB));
+            assert!(!first(to, 300 * MB));
+        }
+        assert!(!first(Format::Mkv, MB));
+        // Kopyada çıktı kaynak kadardır; kodlamada bit hızı ve süre de sayılır (700 MB'lık 4K film).
+        let v = |w, h| (Some(w), Some(h), Some(24.0));
+        assert_eq!(output_size(700 * MB, None, Some(7200.0)), 700 * MB);
+        assert!(output_size(700 * MB, Some(v(3840, 2160)), Some(7200.0)) > 5000 * MB);
+        assert_eq!(output_size(90 * MB, Some(v(640, 360)), Some(60.0)), 90 * MB);
+        // Tarayıcının kaydettiği videoda süre yazmaz; çıktısı kaynağın katları olabilir.
+        assert!(output_size(90 * MB, Some(v(640, 360)), None) > 900 * MB);
+    }
+
     #[test]
     fn copy_rules() {
         assert!(video_copy_ok(Format::Mp4, "h264"));
@@ -1155,6 +1394,8 @@ esac
         assert!(!audio_copy_ok(Format::Mp4, "opus"));
         assert!(audio_copy_ok(Format::Mov, "pcm_s16le"));
         assert!(audio_copy_ok(Format::Webm, "opus"));
+        // TV yayınının sesi.
+        assert!(audio_copy_ok(Format::Mkv, "mp2") && !audio_copy_ok(Format::Mp4, "mp2"));
         assert!(audio_copy_ok(Format::Avi, "mp3"));
         assert!(!audio_copy_ok(Format::Avi, "aac"));
     }
@@ -1181,6 +1422,7 @@ esac
     fn large_sources_are_decoded_with_few_threads() {
         let v = |w: u32, h: u32| Stream {
             index: 0,
+            id: None,
             kind: probe::Kind::Video,
             codec: "hevc".into(),
             attached_pic: false,
@@ -1193,6 +1435,8 @@ esac
             sample_fmt: None,
             color: Default::default(),
             dovi: None,
+            interlaced: false,
+            start: 0.0,
         };
         let s = |a: Vec<OsString>| -> Vec<String> {
             a.into_iter().map(|x| x.into_string().unwrap()).collect()
@@ -1209,6 +1453,7 @@ esac
     fn surround_audio_is_downmixed_for_aac_and_opus() {
         let s = Stream {
             index: 1,
+            id: None,
             kind: probe::Kind::Audio,
             codec: "ac3".into(),
             attached_pic: false,
@@ -1221,6 +1466,8 @@ esac
             sample_fmt: None,
             color: Default::default(),
             dovi: None,
+            interlaced: false,
+            start: 0.0,
         };
         let has_ac = |v: Vec<OsString>| v.iter().any(|x| x == "-ac:0");
         assert!(has_ac(encode_audio(0, Format::Mp4, &s)));

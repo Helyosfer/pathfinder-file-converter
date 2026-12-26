@@ -34,6 +34,12 @@ export default defineConfig(({ command }) => {
     clearScreen: false,
     server: { port: 1420, strictPort: true },
     // Depo içindeki yerel çalışma kopyaları (.claude/) test edilmez.
-    test: { environment: 'jsdom', setupFiles: ['src/test-setup.ts'], exclude: [...configDefaults.exclude, '.claude/**'] },
+    test: {
+      environment: 'jsdom',
+      setupFiles: ['src/test-setup.ts'],
+      exclude: [...configDefaults.exclude, '.claude/**'],
+      // Renkleri denetleyen test stil dosyasını metin olarak okur; öbürlerinde stiller boş gelir.
+      css: { include: [/\.css\?raw$/] },
+    },
   };
 });

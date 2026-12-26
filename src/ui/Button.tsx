@@ -8,9 +8,9 @@ const VARIANTS: Record<ButtonVariant, string> = {
     'h-9 px-4 bg-accent bg-linear-to-r from-grad-1 to-grad-2 text-on-accent font-semibold shadow-sm shadow-grad-2/20 hover:brightness-110',
   secondary: 'h-8 px-3 border border-line-2 bg-raised text-text hover:border-text-3',
   ghost: 'h-8 px-2.5 text-text-2 hover:bg-raised hover:text-text',
-  // Hedef biçim düğmesi: tek tıkla dönüşümü başlatır.
+  // Hedef biçim düğmesi: tek tıkla dönüşümü başlatır. Kısa adlar aynı genişlikte, uzunu ("SRT (UTF-8)") adı kadar.
   target:
-    'pf-target h-7 w-13 px-1 text-[12px] font-semibold tracking-wide text-text',
+    'pf-target h-7 min-w-13 px-1.5 text-[12px] font-semibold tracking-wide text-text',
   icon: 'size-7 text-text-3 hover:bg-raised hover:text-text',
 };
 

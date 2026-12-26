@@ -124,6 +124,22 @@ fn stall_limit() -> Duration {
     STALL
 }
 
+/// Kart ilk kareyi bu sürede vermezse bırakılır, iş işlemciyle denenir. Sürücü sonsuz döngüye girebiliyor (AMD, Mesa
+/// 26.2); uygulama sessiz işçiyi 120 sn'de öldürdüğü için pay ondan küçük tutulur.
+const FIRST_FRAME: Duration = Duration::from_secs(45);
+
+pub(super) fn first_frame_limit() -> Duration {
+    // Yalnızca geliştirme derlemesinde (testler).
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("PF_GPU_FIRST_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    FIRST_FRAME
+}
+
 fn slot_dir() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -269,10 +285,12 @@ impl Gpu {
         scale: &str,
     ) -> Vec<OsString> {
         let mut a = Vec::new();
-        let format = if self.api == GpuApi::Nvenc {
-            "format=yuv420p"
-        } else {
-            "format=nv12,hwupload"
+        let format = match self.api {
+            GpuApi::Nvenc => "format=yuv420p",
+            // Renk örneğinin yeri ("sol", H.264'te zaten varsayılan) yazılınca saniyede 59,94 kareli 720p'nin başlığı
+            // AMD sürücüsünü (Mesa 26.2) sonsuz döngüye sokuyor.
+            GpuApi::Vaapi => "format=nv12,setparams=chroma_location=unspecified,hwupload",
+            GpuApi::Vulkan => "format=nv12,hwupload",
         };
         a.extend(opt(o, "filter", format!("{scale},{format}")));
         a.extend(opt(o, "g", gop(fps).to_string()));
@@ -286,7 +304,15 @@ impl Gpu {
         match self.api {
             GpuApi::Vaapi => a.extend(opts(
                 o,
-                &[("c", "h264_vaapi"), ("rc_mode", "VBR"), ("quality", "1")],
+                // `sei` listesinde olmayanlar: Amerikan yayınındaki gömülü altyazı (kodlayıcının başlık alanına
+                // sığmayınca kodlama "yer kalmadı" hatasıyla duruyordu) ve kodlayıcının kimliği (işlemcinin adını ve
+                // çekirdeğin sürümünü görüntünün içine yazıyordu).
+                &[
+                    ("c", "h264_vaapi"),
+                    ("rc_mode", "VBR"),
+                    ("quality", "1"),
+                    ("sei", "timing+recovery_point"),
+                ],
             )),
             // FFmpeg bf=2 için en az 12 yüzey ayırır. 4K ve üstünde bf=1
             // sekiz yüzeye sığar ve 10 bit AV1 girişinde tepe RSS'yi düşürür.
@@ -304,7 +330,13 @@ impl Gpu {
             )),
             GpuApi::Vulkan => a.extend(opts(
                 o,
-                &[("c", "h264_vulkan"), ("rc_mode", "cqp"), ("qp", "24")],
+                &[
+                    ("c", "h264_vulkan"),
+                    ("rc_mode", "cqp"),
+                    ("qp", "24"),
+                    // Kendi varsayılanından yalnız kodlayıcının kimliği (işlemcinin ve sürücünün adı) eksiktir.
+                    ("units", "aud+timing+recovery+a53_cc"),
+                ],
             )),
         }
         a
@@ -327,7 +359,8 @@ impl Gpu {
             // Donanım kodlayıcısı: H.264 bileşeni gerekmez, geçmez.
             h264: None,
         };
-        ffmpeg::run(bin, job, &Reporter::new(&ctl, 0.)).is_ok_and(|d| d.frames.unwrap_or(0) > 0)
+        let rep = Reporter::new(&ctl, 0.).on_card(first_frame_limit());
+        ffmpeg::run(bin, job, &rep).is_ok_and(|d| d.frames.unwrap_or(0) > 0)
     }
 }
 

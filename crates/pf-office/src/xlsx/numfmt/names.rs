@@ -1,14 +1,20 @@
 //! Biçimdeki dile (`[$-407]`) göre ay ve gün adları, tarih ayırıcısı, öğleden önce/sonra ve takvimler.
 
+mod more;
+
+use crate::region::Region;
 use crate::Locale;
+use more::MORE;
 
 const EN: u32 = 0x09;
 const TR: u32 = 0x1F;
 const JA: u32 = 0x11;
 const ZH: u32 = 0x04;
+const KO: u32 = 0x12;
 
 /// Tam adlar ocaktan ve pazardan başlar; `|` ayırır. Kısa adlar Windows'unkiler: Excel onları yazar.
 struct Names {
+    /// Dilin numarası; adları ana bölgesinden ayrılan ülkede bölgeninki (`Region::names`).
     lang: u32,
     months: &'static str,
     short: &'static str,
@@ -16,79 +22,80 @@ struct Names {
     short_days: &'static str,
     /// Yanında günün sayısı varken ayın adı (Lehçe, Rusça, Çekçe).
     with_day: &'static str,
-    date: char,
+    /// `/` yerine yazılan ayırıcı; denenmemiş dillerde bilgisayarınki kalır.
+    date: Option<char>,
 }
 
 #[rustfmt::skip]
 const TABLE: &[Names] = &[
-    Names { lang: EN, date: '/', with_day: "",
+    Names { lang: EN, date: Some('/'), with_day: "",
         months: "January|February|March|April|May|June|July|August|September|October|November|December",
         short: "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec",
         days: "Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday",
         short_days: "Sun|Mon|Tue|Wed|Thu|Fri|Sat" },
-    Names { lang: TR, date: '.', with_day: "",
+    Names { lang: TR, date: Some('.'), with_day: "",
         months: "Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık",
         short: "Oca|Şub|Mar|Nis|May|Haz|Tem|Ağu|Eyl|Eki|Kas|Ara",
         days: "Pazar|Pazartesi|Salı|Çarşamba|Perşembe|Cuma|Cumartesi",
         short_days: "Paz|Pzt|Sal|Çar|Per|Cum|Cmt" },
-    Names { lang: 0x07, date: '.', with_day: "",
+    Names { lang: 0x07, date: Some('.'), with_day: "",
         months: "Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember",
         short: "Jan|Feb|Mrz|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez",
         days: "Sonntag|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag",
         short_days: "So|Mo|Di|Mi|Do|Fr|Sa" },
-    Names { lang: 0x0C, date: '/', with_day: "",
+    Names { lang: 0x0C, date: Some('/'), with_day: "",
         months: "janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre",
         short: "janv.|févr.|mars|avr.|mai|juin|juil.|août|sept.|oct.|nov.|déc.",
         days: "dimanche|lundi|mardi|mercredi|jeudi|vendredi|samedi",
         short_days: "dim.|lun.|mar.|mer.|jeu.|ven.|sam." },
-    Names { lang: 0x0A, date: '/', with_day: "",
+    Names { lang: 0x0A, date: Some('/'), with_day: "",
         months: "enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre",
         short: "ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic",
         days: "domingo|lunes|martes|miércoles|jueves|viernes|sábado",
         short_days: "dom|lun|mar|mié|jue|vie|sáb" },
-    Names { lang: 0x10, date: '/', with_day: "",
+    Names { lang: 0x10, date: Some('/'), with_day: "",
         months: "gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre",
         short: "gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic",
         days: "domenica|lunedì|martedì|mercoledì|giovedì|venerdì|sabato",
         short_days: "dom|lun|mar|mer|gio|ven|sab" },
-    Names { lang: 0x16, date: '/', with_day: "",
+    Names { lang: 0x16, date: Some('/'), with_day: "",
         months: "janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro",
         short: "jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez",
         days: "domingo|segunda-feira|terça-feira|quarta-feira|quinta-feira|sexta-feira|sábado",
         short_days: "dom|seg|ter|qua|qui|sex|sáb" },
-    Names { lang: 0x13, date: '-', with_day: "",
+    Names { lang: 0x13, date: Some('-'), with_day: "",
         months: "januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december",
         short: "jan|feb|mrt|apr|mei|jun|jul|aug|sep|okt|nov|dec",
         days: "zondag|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag",
         short_days: "zo|ma|di|wo|do|vr|za" },
-    Names { lang: 0x1D, date: '-', with_day: "",
+    Names { lang: 0x1D, date: Some('-'), with_day: "",
         months: "januari|februari|mars|april|maj|juni|juli|augusti|september|oktober|november|december",
         short: "jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec",
         days: "söndag|måndag|tisdag|onsdag|torsdag|fredag|lördag",
         short_days: "sön|mån|tis|ons|tor|fre|lör" },
-    Names { lang: 0x06, date: '-', with_day: "",
+    Names { lang: 0x06, date: Some('-'), with_day: "",
         months: "januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december",
         short: "jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec",
         days: "søndag|mandag|tirsdag|onsdag|torsdag|fredag|lørdag",
         short_days: "sø|ma|ti|on|to|fr|lø" },
-    Names { lang: 0x14, date: '.', with_day: "",
+    Names { lang: 0x14, date: Some('.'), with_day: "",
         months: "januar|februar|mars|april|mai|juni|juli|august|september|oktober|november|desember",
         short: "jan|feb|mar|apr|mai|jun|jul|aug|sep|okt|nov|des",
         days: "søndag|mandag|tirsdag|onsdag|torsdag|fredag|lørdag",
         short_days: "sø|ma|ti|on|to|fr|lø" },
-    Names { lang: 0x15, date: '.',
+    Names { lang: 0x15, date: Some('.'),
         months: "styczeń|luty|marzec|kwiecień|maj|czerwiec|lipiec|sierpień|wrzesień|październik|listopad|grudzień",
         with_day: "stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia",
         short: "sty|lut|mar|kwi|maj|cze|lip|sie|wrz|paź|lis|gru",
         days: "niedziela|poniedziałek|wtorek|środa|czwartek|piątek|sobota",
         short_days: "N|Pn|Wt|Śr|Cz|Pt|So" },
-    Names { lang: 0x05, date: '.',
+    Names { lang: 0x05, date: Some('.'),
         months: "leden|únor|březen|duben|květen|červen|červenec|srpen|září|říjen|listopad|prosinec",
         with_day: "ledna|února|března|dubna|května|června|července|srpna|září|října|listopadu|prosince",
         short: "I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII",
         days: "neděle|pondělí|úterý|středa|čtvrtek|pátek|sobota",
         short_days: "ne|po|út|st|čt|pá|so" },
-    Names { lang: 0x19, date: '.',
+    Names { lang: 0x19, date: Some('.'),
         months: "Январь|Февраль|Март|Апрель|Май|Июнь|Июль|Август|Сентябрь|Октябрь|Ноябрь|Декабрь",
         with_day: "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря",
         short: "янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ноя|дек",
@@ -118,6 +125,8 @@ pub(crate) fn date_word(word: &str) -> Option<(&'static str, Locale)> {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(super) struct Lang {
     lang: Option<u32>,
+    /// Ay ve gün adlarının anahtarı.
+    names: Option<u32>,
     region: u32,
     pub calendar: u32,
 }
@@ -127,8 +136,10 @@ impl Lang {
         let code = code.split(',').next().unwrap_or("").to_lowercase();
         if let Ok(n) = u32::from_str_radix(&code, 16) {
             let region = n & 0xFFFF;
+            let lang = (region >= 0x400).then_some(region & 0x3FF);
             return Lang {
-                lang: (region >= 0x400).then_some(region & 0x3FF),
+                lang,
+                names: lang.map(|l| Region::names_of(region).unwrap_or(l)),
                 region,
                 calendar: n >> 16 & 0xFF,
             };
@@ -153,17 +164,30 @@ impl Lang {
             ("zh", ZH),
         ];
         let name = code.split('-').next().unwrap_or("");
+        let lang = known.iter().find(|k| k.0 == name).map(|k| k.1);
+        let there = match Locale::named(&code) {
+            Locale::Other(r) if r.name.split('-').next() == Some(name) => Some(r),
+            _ => None,
+        };
         Lang {
-            lang: known.iter().find(|k| k.0 == name).map(|k| k.1),
+            lang: lang.or(there.map(|r| r.lcid & 0x3FF)),
+            names: there.map(|r| r.names).filter(|_| lang != Some(EN)).or(lang),
             region: if code == "zh-tw" { 0x404 } else { 0 },
             calendar: 0,
         }
     }
 
     fn names(self, l: Locale) -> &'static Names {
-        let own = if l == Locale::Tr { TR } else { EN };
-        let find = |k: u32| TABLE.iter().find(|n| n.lang == k);
-        self.lang
+        let own = match l {
+            Locale::En => EN,
+            Locale::Tr => TR,
+            Locale::Other(r) => r.names,
+        };
+        let find = |k: u32| TABLE.iter().chain(MORE).find(|n| n.lang == k);
+        // Uzak Doğu'nun Excel'i `mmm` ve `ddd` için İngilizce ad yazar.
+        let asian = matches!(self.lang, Some(JA | ZH | KO)).then_some(EN);
+        asian
+            .or(self.names)
             .and_then(find)
             .or_else(|| find(own))
             .unwrap_or(&TABLE[0])
@@ -179,6 +203,11 @@ impl Lang {
         let name = list.split('|').nth(month.saturating_sub(1)).unwrap_or("");
         match n {
             5 => name.chars().take(1).collect::<String>().to_uppercase(),
+            // Biçimde dil yazmıyorsa Excel kısaltmanın noktasını atar (`janv-27`); içinde de nokta varsa
+            // (Tayca `ก.ย.`) ad olduğu gibi kalır.
+            3 if self.names.is_none() && name.matches('.').count() == 1 => {
+                name.trim_end_matches('.').to_owned()
+            }
             _ => name.to_owned(),
         }
     }
@@ -189,8 +218,52 @@ impl Lang {
         list.split('|').nth(week).unwrap_or("")
     }
 
+    /// `aaa`, `aaaa`: Japonca, Çince ve Korecede günün kendi yazısı, başka dilde `ddd` ve `dddd`.
+    pub fn weekday(self, l: Locale, week: usize, n: usize) -> String {
+        let (lang, old) = match (self.lang, l) {
+            (None, Locale::Other(r)) => {
+                let asian = [("ja", JA), ("ko", KO), ("zh", ZH)];
+                let lang = asian.iter().find(|a| a.0 == r.language());
+                (lang.map(|a| a.1), r.simplified())
+            }
+            (lang, _) => (lang, matches!(self.region, 0x804 | 0x1004)),
+        };
+        let pick = |days: &str| days.chars().nth(week).unwrap_or(' ');
+        let long = n > 3;
+        match lang {
+            Some(JA) => format!(
+                "{}{}",
+                pick("日月火水木金土"),
+                if long { "曜日" } else { "" }
+            ),
+            Some(KO) => format!(
+                "{}{}",
+                pick("일월화수목금토"),
+                if long { "요일" } else { "" }
+            ),
+            Some(ZH) => {
+                let before = if long {
+                    "星期"
+                } else if old {
+                    ""
+                } else {
+                    "週"
+                };
+                format!("{before}{}", pick("日一二三四五六"))
+            }
+            _ => self.day(l, week, n.min(4)).to_owned(),
+        }
+    }
+
+    /// `/` yerine yazılan ayırıcı.
     pub fn date_mark(self, l: Locale) -> char {
-        self.names(l).date
+        let own = match l {
+            Locale::En => '/',
+            Locale::Tr => '.',
+            Locale::Other(r) => r.date,
+        };
+        let known = |k| TABLE.iter().find(|n| n.lang == k)?.date;
+        self.lang.and_then(known).unwrap_or(own)
     }
 
     /// Öğleden önce/sonra. `A/P` dil söylenmemişse yazıldığı gibi kalır.
@@ -202,12 +275,12 @@ impl Lang {
                 .unwrap_or("")
                 .to_owned();
         }
-        let own = (l == Locale::Tr && self.lang.is_none()).then_some(TR);
-        let (am, after) = match self.lang.or(own) {
-            Some(TR) => ("ÖÖ", "ÖS"),
-            Some(0x05) => ("dop.", "odp."),
-            Some(JA) => ("午前", "午後"),
-            Some(ZH) => ("上午", "下午"),
+        let (am, after) = match (self.lang, l) {
+            (None, Locale::Other(r)) => r.halves,
+            (None, Locale::Tr) | (Some(TR), _) => ("ÖÖ", "ÖS"),
+            (Some(0x05), _) => ("dop.", "odp."),
+            (Some(JA), _) => ("午前", "午後"),
+            (Some(ZH), _) => ("上午", "下午"),
             _ => ("AM", "PM"),
         };
         if pm { after } else { am }.to_owned()

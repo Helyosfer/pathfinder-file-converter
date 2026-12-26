@@ -80,8 +80,8 @@ impl Plan {
 /// Sayfa kâğıdı, punto.
 fn paper(id: u32, locale: Locale) -> (f64, f64) {
     match id {
-        // Yazılmamışsa Excel yazıcının kâğıdını kullanır: ABD dışında A4.
-        0 if locale == Locale::En => (612.0, 792.0),
+        // Yazılmamışsa Excel yazıcının kâğıdını kullanır.
+        0 if locale.letter() => (612.0, 792.0),
         1 | 2 => (612.0, 792.0),
         3 | 4 => (792.0, 1224.0),
         5 | 14 => (612.0, 1008.0),
@@ -729,7 +729,7 @@ impl Writer<'_, '_> {
                 Value::Number(v) if xf.rotation != 0 => {
                     let code = st.code(c.style, self.env.locale);
                     vec![Run {
-                        text: numfmt::number(*v, code, self.env.locale, self.wb.date1904).text,
+                        text: numfmt::number(*v, &code, self.env.locale, self.wb.date1904).text,
                         font: base.clone(),
                     }]
                 }
@@ -1477,6 +1477,11 @@ mod tests {
         }
         assert_eq!(paper(0, Locale::Tr), paper(9, Locale::Tr));
         assert_eq!(paper(1, Locale::Tr), (612.0, 792.0));
+        // Yazılmamışsa yazıcının kâğıdı: Amerika'da Letter, İngiltere'de ve Almanya'da A4.
+        for (region, id) in [("en-US", 1), ("en-CA", 1), ("en-GB", 9), ("de-DE", 9)] {
+            let l = Locale::named(region);
+            assert_eq!(paper(0, l), paper(id, l), "{region}");
+        }
     }
 
     /// Sütundan geniş yazılmış uzaklık sütunun sonunda kesilir (gerçek PDF'te 508 punto yazan metin

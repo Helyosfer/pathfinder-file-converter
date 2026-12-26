@@ -17,6 +17,7 @@ mod pdf_in;
 mod pdf_out;
 pub mod pdf_pages;
 mod raster;
+mod subtitle;
 mod svg;
 mod tiff_pages;
 mod tonemap;
@@ -45,6 +46,7 @@ pub use compress::{compress, compress_with, CompressOutput, Method};
 pub use ebook::{ebook_cover, ebook_preview, EbookCover, EbookOptions};
 pub use error::ConvertError;
 pub use pf_office::{ChapterLayout, EbookPreview};
+pub use subtitle::{has_times, needs_utf8};
 
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -200,7 +202,9 @@ fn convert_inner(
     hw: video::Hw<'_>,
 ) -> Result<Output, ConvertError> {
     let from = detect(src)?.format;
-    if !is_supported(from, to) {
+    // Altyazı kendi biçimine de yazılır: harflerinin kodlaması düzelir.
+    let rewritten = from == to && from.kind() == pf_core::Kind::Subtitle;
+    if !is_supported(from, to) && !rewritten {
         return Err(ConvertError::Unsupported);
     }
     let dir = match &opts.out_dir {
@@ -226,6 +230,9 @@ fn convert_inner(
         ),
         _ if from.kind() == pf_core::Kind::Audio => {
             audio::convert(src, to, ctl, dir, stem, opts.keep_metadata)
+        }
+        _ if from.kind() == pf_core::Kind::Subtitle => {
+            subtitle::convert(src, from, to, ctl, dir, stem)
         }
         // E-kitabı her zaman kendi motorumuz yazar.
         _ if to == Format::Epub => ebook::convert(src, from, opts.ebook.as_ref(), ctl, dir, stem),

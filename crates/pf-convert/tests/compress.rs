@@ -73,6 +73,30 @@ fn photo(w: u32, h: u32) -> RgbImage {
     })
 }
 
+/// Yaprak ya da çakıl dolu bir fotoğraf gibi: her boyda keskin kenarlı daire üst üste. Resim
+/// küçültüldükçe piksel başına düşen ayrıntı azalmaz.
+fn leaves(w: u32, h: u32) -> RgbImage {
+    let mut rng = Lcg(11);
+    let mut unit = || f64::from(u32::from(rng.next()) << 8 | u32::from(rng.next())) / 65_536.0;
+    let mut img = RgbImage::from_pixel(w, h, Rgb([40, 120, 210]));
+    let (small, large) = (1.5f64, f64::from(h) / 6.0);
+    for _ in 0..w * h / 12 {
+        // Yarıçap dağılımı 1/r³: her büyüklük aynı alanı kaplar.
+        let u = unit();
+        let r = (small.powi(-2) * (1.0 - u) + large.powi(-2) * u).powf(-0.5);
+        let (cx, cy) = (unit() * f64::from(w), unit() * f64::from(h));
+        let c = Rgb([0, 1, 2].map(|_| (unit() * 255.0) as u8));
+        for y in (cy - r).max(0.0) as u32..((cy + r) as u32 + 1).min(h) {
+            let dy = f64::from(y) - cy;
+            let half = (r * r - dy * dy).max(0.0).sqrt();
+            for x in (cx - half).max(0.0) as u32..((cx + half) as u32 + 1).min(w) {
+                img.put_pixel(x, y, c);
+            }
+        }
+    }
+    img
+}
+
 fn encode(img: &DynamicImage, f: ImageFormat) -> Vec<u8> {
     let mut buf = Cursor::new(Vec::new());
     img.write_to(&mut buf, f).unwrap();
@@ -342,6 +366,18 @@ fn resized_never_goes_below_320_pixels() {
             "{name}: {w}×{h}"
         );
     }
+}
+
+#[test]
+fn a_detailed_photo_is_not_reduced_to_a_thumbnail() {
+    let d = tempfile::tempdir().unwrap();
+    let src = put(d.path(), "a.jpg", &jpeg_q(&leaves(2400, 1600), 95));
+    // Bu resimde kalite eşiğini yalnız en küçük boy tutturur (480×320); ekranda ise büyük ama daha
+    // düşük kaliteli sonuç kaynağa çok daha yakındır.
+    let max = 200_000;
+    let o = run_for(&src, None, max, None, Duration::from_secs(120)).unwrap();
+    let (w, h) = check_output(&o, max, Format::Jpeg);
+    assert!(h >= 800, "{w}×{h}");
 }
 
 #[test]

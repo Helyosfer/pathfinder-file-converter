@@ -84,15 +84,7 @@ pub(crate) fn office_error(e: OfficeError) -> ConvertError {
 
 /// Excel sayıların yazılışını dosyaya değil bilgisayarın bölge ayarına bırakır.
 fn locale() -> Locale {
-    region().map_or(Locale::En, |r| from_region(&r))
-}
-
-/// `tr_TR.UTF-8`, `tr-TR`, `tr`.
-fn from_region(name: &str) -> Locale {
-    match name.split(['_', '-', '.', '@']).next() {
-        Some("tr") => Locale::Tr,
-        _ => Locale::En,
-    }
+    region().map_or(Locale::En, |r| Locale::named(&r))
 }
 
 #[cfg(windows)]
@@ -108,16 +100,6 @@ fn region() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn turkish_region_is_recognised() {
-        for tr in ["tr", "tr_TR.UTF-8", "tr-TR", "tr_CY@euro"] {
-            assert_eq!(from_region(tr), Locale::Tr, "{tr}");
-        }
-        for en in ["", "C", "C.UTF-8", "en-US", "trv-TW"] {
-            assert_eq!(from_region(en), Locale::En, "{en}");
-        }
-    }
 
     /// Tek paragraflık DOCX.
     fn docx() -> Vec<u8> {

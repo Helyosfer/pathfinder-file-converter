@@ -226,7 +226,8 @@ fn most_memory() -> Option<u64> {
     (total > 0).then(|| (total * 3 / 4).max(LEAST_MEMORY_MB) << 20)
 }
 
-/// pf-ffmpeg'e geçmez (`pf_convert::video`): ekran kartı sürücüleri çok yer ayırıp az kullanır.
+/// pf-ffmpeg'e de geçer; yalnız ekran kartını kullanan çağrıda kalkar (`pf_convert::video`), çünkü kart sürücüleri çok
+/// yer ayırıp az kullanır.
 /// Windows'ta sınır iş nesnesindedir ve yalnız gerçekten kullanılacak belleği saydığı için ona da geçer.
 #[cfg(target_os = "linux")]
 fn limit_memory() {

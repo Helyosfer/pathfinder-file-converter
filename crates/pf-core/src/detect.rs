@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -5,6 +6,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::format::Format;
+use crate::timing;
 
 /// Türü bulmak için okunan en çok bayt. ZIP tabanlı belgelerde (docx, xlsx …) iç dosya
 /// adları ilk birkaç on KB içinde yer alır.
@@ -79,23 +81,82 @@ pub fn detect_bytes(buf: &[u8], ext: Option<&str>) -> Result<Detected, DetectErr
         return Err(DetectError::Empty);
     }
     let by_ext = ext.and_then(Format::from_ext);
+    // UTF-16 metinde sıfır baytlar ve düzenli aralıklar olur; altyazıysa film değildir.
+    let written =
+        || matches!(buf, [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..]) && text(buf, by_ext).is_some();
+    let film = || {
+        let binary = buf.iter().any(control) && !written();
+        (binary && transport_stream(buf).is_some()).then_some(Format::Ts)
+    };
     let by_content = match open_document(buf) {
         Some(kind) => kind,
         None => heif_brand(buf)
+            // Kimi site film parçalarının önüne resim başlığı koyar.
+            .or_else(|| film().filter(|f| by_ext == Some(*f)))
             .or_else(|| matroska_doctype(buf))
             .or_else(|| tiff(buf))
-            .or_else(|| infer::get(buf).and_then(|t| from_mime(t.mime_type(), by_ext))),
+            .or_else(|| {
+                let kind = from_mime(infer::get(buf)?.mime_type(), by_ext)?;
+                // `infer` BMP'yi "BM", GIF'i "GIF", MP3'ü "ID3" ile tanır; metin de öyle başlayabilir.
+                let texty = matches!(kind, Format::Pdf | Format::Rtf);
+                (texty || buf.iter().any(control)).then_some(kind)
+            })
+            .or_else(film),
     };
     let format = match by_content {
         Some(f) => f,
         None if looks_like_svg(buf) => Format::Svg,
         None if late_pdf_header(buf, by_ext) => Format::Pdf,
-        None => return Err(DetectError::Unknown),
+        None => text(buf, by_ext).ok_or(DetectError::Unknown)?,
     };
     Ok(Detected {
         format,
         ext_mismatch: ext.is_some_and(|_| by_ext != Some(format)),
     })
+}
+
+/// Metinde bulunmayan baytlar; ikili biçimlerin hepsi başında bunlardan taşır. Ctrl-Z (26) sayılmaz:
+/// DOS'ta metnin sonunu gösterir.
+fn control(b: &u8) -> bool {
+    matches!(b, 0..=8 | 14..=25 | 28..=31)
+}
+
+/// Altyazılar ve düz metin. Kodlama ne olursa olsun (eski Windows kodlamaları, UTF-16) aranan
+/// işaretler ASCII'dir. Düz metnin işareti yoktur, uzantısından tanınır.
+fn text(buf: &[u8], by_ext: Option<Format>) -> Option<Format> {
+    let wide = |rest: &[u8], unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|b| unit(*b)).collect();
+        String::from_utf16_lossy(&units).into()
+    };
+    let text: Cow<str> = match buf {
+        [0xFF, 0xFE, rest @ ..] => wide(rest, u16::from_le_bytes),
+        [0xFE, 0xFF, rest @ ..] => wide(rest, u16::from_be_bytes),
+        _ if buf.contains(&0) => return None,
+        _ => String::from_utf8_lossy(buf),
+    };
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    let web = text.strip_prefix("WEBVTT");
+    if web.is_some_and(|t| t.is_empty() || t.starts_with(char::is_whitespace)) {
+        return Some(Format::Vtt);
+    }
+    let section = |l: &str| {
+        let names = ["[Script Info]", "[V4+ Styles]", "[V4 Styles]"];
+        names.iter().any(|n| l.trim().eq_ignore_ascii_case(n))
+    };
+    // Eski Mac'te satır yalnız `\r` ile biter.
+    let mut lines = text.split(['\n', '\r']);
+    if lines.clone().any(section) {
+        return Some(Format::Ass);
+    }
+    if lines.clone().any(|l| timing::range(l).is_some()) {
+        return Some(Format::Srt);
+    }
+    // Bütün okları yanlış yazılmış dosyayı adı ele verir; `09:00 -> 10:00` başka metinde de geçer.
+    let mistyped = |l| timing::mended(l, (0, 0)).is_some();
+    if by_ext == Some(Format::Srt) && lines.any(mistyped) {
+        return by_ext;
+    }
+    by_ext.filter(|f| *f == Format::Txt && !text.as_bytes().iter().any(control))
 }
 
 /// Başlığının önünde fazladan bayt olan PDF: okuyucular başlığı ilk 1024 baytta arar. PDF'ten söz
@@ -229,6 +290,30 @@ fn tiff(buf: &[u8]) -> Option<Format> {
     (magic && buf.get(8..10).is_some_and(|b| b != b"CR")).then_some(Format::Tiff)
 }
 
+/// MPEG-TS'nin başlığı yoktur: her 188 baytta bir (kamera ve Blu-ray kaydında 192, alıcı dökümünde 204) paket başı
+/// `0x47` durur. Kayıt yayının ortasından başlayabildiği, indirilen dosyanın önünde başka baytlar olabildiği için ilk
+/// paket aranır; yeri ve paketlerin boyu döner.
+pub(crate) fn transport_stream(buf: &[u8]) -> Option<(usize, usize)> {
+    // Dördüncü bayttaki iki bit paketin ne taşıdığını söyler. İkisi yalnız doldurma paketinde (1FFF) birden boş
+    // olabilir: art arda gelen "G"ler böyle elenir.
+    let head = |at: usize| match buf.get(at..at + 4)? {
+        h @ [0x47, hi, lo, b] => (b & 0x30 != 0 || (hi | 0xE0, *lo) == (0xFF, 0xFF)).then_some(h),
+        _ => None,
+    };
+    let start = |at: usize| {
+        let first = head(at)?;
+        let next = |size: usize| (1..5).map(move |n| at + n * size);
+        // Paketlerin sayacı ilerler; hepsinin başı aynıysa bu tek renkli bir resimdir (doldurma paketi değilse).
+        let filler = (first[1] | 0xE0, first[2]) == (0xFF, 0xFF);
+        let row = |size: &usize| {
+            next(*size).all(|at| head(at).is_some())
+                && (filler || next(*size).any(|at| head(at) != Some(first)))
+        };
+        [188, 192, 204].into_iter().find(row).map(|size| (at, size))
+    };
+    (0..buf.len()).find_map(start)
+}
+
 /// Matroska ve WebM aynı kaptır (EBML); ayrımı başlıktaki `DocType` öğesi yapar. `infer`
 /// bu öğeyi yalnızca iki sabit konumda arıyor; ffmpeg'in (ve başka yazılımların) yazdığı
 /// başlıklarda konum farklı olduğundan MKV'yi WebM sanıyordu. Burada başlık öğe öğe okunur.
@@ -263,7 +348,7 @@ fn matroska_doctype(buf: &[u8]) -> Option<Format> {
 }
 
 /// EBML öğe kimliği (işaret biti dahil, 1–4 bayt) ve uzunluğu.
-fn ebml_id(buf: &[u8], pos: usize) -> Option<(u32, usize)> {
+pub(crate) fn ebml_id(buf: &[u8], pos: usize) -> Option<(u32, usize)> {
     let first = *buf.get(pos)?;
     let len = first.leading_zeros() as usize + 1;
     if len > 4 {
@@ -277,7 +362,7 @@ fn ebml_id(buf: &[u8], pos: usize) -> Option<(u32, usize)> {
 }
 
 /// EBML boyutu (işaret biti atılmış, 1–8 bayt) ve uzunluğu.
-fn ebml_size(buf: &[u8], pos: usize) -> Option<(u64, usize)> {
+pub(crate) fn ebml_size(buf: &[u8], pos: usize) -> Option<(u64, usize)> {
     let first = *buf.get(pos)?;
     let len = first.leading_zeros() as usize + 1;
     if len > 8 {
@@ -366,6 +451,99 @@ mod tests {
     }
 
     #[test]
+    fn subtitles_are_known_by_their_content() {
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\nmerhaba\n";
+        let vtt = "WEBVTT\n\n00:01.000 --> 00:02.000\nmerhaba\n";
+        let ass = "[Script Info]\nScriptType: v4.00+\n\n[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,merhaba\n";
+        let wide = |s: &str, le: bool| -> Vec<u8> {
+            let units = std::iter::once(0xFEFF).chain(s.encode_utf16());
+            units
+                .flat_map(|u| if le { u.to_le_bytes() } else { u.to_be_bytes() })
+                .collect()
+        };
+        for (text, format, ext) in [
+            (srt, Format::Srt, "srt"),
+            (vtt, Format::Vtt, "vtt"),
+            (ass, Format::Ass, "ass"),
+        ] {
+            let marked = format!("\u{feff}{text}");
+            let dos = text.replace('\n', "\r\n");
+            // Türkçe Windows kodlaması UTF-8 değildir.
+            let old = [text.as_bytes(), b"\n\xfe\xf0\xfd\n"].concat();
+            // DOS metnin sonuna Ctrl-Z koyar; bozuk satırlarda başka denetim baytı da olur.
+            let ended = [text.as_bytes(), b"\n\x02\r\n\x1a"].concat();
+            for bytes in [
+                text.as_bytes().to_vec(),
+                marked.into_bytes(),
+                dos.into_bytes(),
+                old,
+                ended,
+                wide(text, true),
+                wide(text, false),
+            ] {
+                let d = detect_bytes(&bytes, Some(ext)).unwrap();
+                assert_eq!((d.format, d.ext_mismatch), (format, false));
+                // Adı `.txt` olan altyazı da altyazıdır.
+                let d = detect_bytes(&bytes, Some("txt")).unwrap();
+                assert_eq!((d.format, d.ext_mismatch), (format, true));
+            }
+        }
+        // Eski Mac satır sonları.
+        for (text, format) in [(srt, Format::Srt), (ass, Format::Ass)] {
+            let mac = text.replace('\n', "\r");
+            assert_eq!(detect_bytes(mac.as_bytes(), None).unwrap().format, format);
+        }
+        // Boş satırlarla başlayan ve sırası yazılmamış SRT.
+        let bare = b"\r\n\r\n00:00:01,000 --> 00:00:02,000\r\nmerhaba";
+        assert_eq!(detect_bytes(bare, None).unwrap().format, Format::Srt);
+        assert_eq!(
+            detect_bytes(b"WEBVTTX\n", Some("vtt")),
+            Err(DetectError::Unknown)
+        );
+    }
+
+    /// Bütün okları `->` ya da `--&gt;` olan gerçek film altyazıları; adı `.srt` ise altyazıdır.
+    #[test]
+    fn an_srt_with_mistyped_arrows_is_known_by_its_name() {
+        for text in [
+            &b"1\n00:00:23,000 -> 00:00:24,500\nmerhaba\n"[..],
+            b"<html><pre>\n1\n00:01:47,250 --&gt; 00:01:50,500\nmerhaba\n",
+        ] {
+            let d = detect_bytes(text, Some("srt")).unwrap();
+            assert_eq!((d.format, d.ext_mismatch), (Format::Srt, false));
+            assert_eq!(detect_bytes(text, Some("log")), Err(DetectError::Unknown));
+        }
+        // Ders programı düz metin kalır.
+        let day = b"09:00 -> 10:00 Matematik\n10:00 -> 11:00 Tarih\n";
+        assert_eq!(detect_bytes(day, Some("txt")).unwrap().format, Format::Txt);
+    }
+
+    #[test]
+    fn plain_text_is_known_only_by_its_name() {
+        for text in [
+            &b"merhaba"[..],
+            b"0:05 merhaba\n\xfe\xf0",
+            b"a\tb\r\n\x0c",
+            b"DOS'tan kalma\r\n\x1a",
+            // BMP, GIF ve MP3 de bu harflerle başlar.
+            b"BM raporu\n",
+            b"GIF ve PNG\n",
+            b"ID3 etiketleri\n",
+        ] {
+            let d = detect_bytes(text, Some("txt")).unwrap();
+            assert_eq!((d.format, d.ext_mismatch), (Format::Txt, false));
+            for other in [None, Some("log"), Some("srt")] {
+                assert_eq!(detect_bytes(text, other), Err(DetectError::Unknown));
+            }
+        }
+        // İkili veri metin değildir.
+        assert_eq!(
+            detect_bytes(b"\x01\x02\0\0merhaba", Some("txt")),
+            Err(DetectError::Unknown)
+        );
+    }
+
+    #[test]
     fn no_extension_is_not_a_mismatch() {
         let d = detect_bytes(PNG, None).unwrap();
         assert_eq!(d.format, Format::Png);
@@ -405,7 +583,9 @@ mod tests {
     fn a_pdf_header_may_come_a_little_late() {
         let late = b"onceki satir\n%PDF-1.4\n";
         assert_eq!(detect_bytes(late, Some("pdf")).unwrap().format, Format::Pdf);
-        assert_eq!(detect_bytes(late, Some("txt")), Err(DetectError::Unknown));
+        // PDF'ten söz eden metin PDF değildir.
+        assert_eq!(detect_bytes(late, Some("txt")).unwrap().format, Format::Txt);
+        assert_eq!(detect_bytes(late, Some("log")), Err(DetectError::Unknown));
         let far = [&[b' '; 1100][..], PDF].concat();
         assert_eq!(detect_bytes(&far, Some("pdf")), Err(DetectError::Unknown));
     }
@@ -590,6 +770,107 @@ mod tests {
         }
         b.extend_from_slice(b"\0\0\0\x08meta");
         b
+    }
+
+    /// `n` MPEG-TS paketi: `size` baytta bir, `sync` baytlık önekten sonra `0x47`.
+    fn packets(size: usize, sync: usize, n: usize) -> Vec<u8> {
+        let byte = |i: usize| match (i % size).checked_sub(sync) {
+            Some(0) => 0x47,
+            // Sayaç ve "içerik var" işareti.
+            Some(3) => 0x10 | (i / size % 16) as u8,
+            _ => (i * 7 % 251) as u8,
+        };
+        (0..n * size).map(byte).collect()
+    }
+
+    /// Yayın kaydı ve indirilmiş film (`.ts`), kamera ve Blu-ray (`.mts`, `.m2ts`), alıcı dökümü (204 bayt).
+    #[test]
+    fn transport_streams_are_known_by_their_packets() {
+        for (size, sync, ext) in [
+            (188, 0, "ts"),
+            (192, 4, "m2ts"),
+            (192, 4, "MTS"),
+            (204, 0, "ts"),
+        ] {
+            let d = detect_bytes(&packets(size, sync, 6), Some(ext)).unwrap();
+            assert_eq!((d.format, d.ext_mismatch), (Format::Ts, false), "{ext}");
+        }
+        let format = |b: &[u8], ext| detect_bytes(b, Some(ext)).map(|d| d.format);
+        let film = packets(188, 0, 12);
+        // Blu-ray kaydedicisi dosyanın başına içeriği yok diye işaretlenmiş boş paketler yazar.
+        let mut disc = packets(192, 4, 8);
+        for (n, p) in disc.chunks_mut(192).enumerate() {
+            p[4..8].copy_from_slice(&[0x47, 0xFF, 0xFF, n as u8]);
+        }
+        assert_eq!(format(&disc, "m2ts"), Ok(Format::Ts));
+        // Kimi bilgisayar alıcısı da başa kendi bilgisini boş paketler hâlinde yazar, sayaç hiç ilerlemez.
+        let mut dongle = packets(188, 0, 400);
+        for p in dongle.chunks_mut(188) {
+            p[..4].copy_from_slice(&[0x47, 0x1F, 0xFF, 0x10]);
+        }
+        assert_eq!(format(&dongle, "ts"), Ok(Format::Ts));
+        // Yayının ortasından başlayan kayıt paketin ortasından başlar.
+        assert_eq!(format(&film[100..], "ts"), Ok(Format::Ts));
+        // Kimi site film parçalarının önüne resim başlığı koyar; indirilen dosya onunla başlar.
+        let png = [
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(),
+            &[7; 300],
+            &film,
+        ]
+        .concat();
+        assert_eq!(format(&png, "ts"), Ok(Format::Ts));
+        assert_eq!(format(&png, "png"), Ok(Format::Png));
+    }
+
+    /// `.ts` TypeScript kaynağının ve çeviri dosyasının da uzantısıdır; `0x47` metinde "G" harfidir.
+    #[test]
+    fn text_is_not_a_transport_stream() {
+        let code = "export const go = (n: number) => n + 1;\n".repeat(60);
+        let gene = "GATTACAGGGTGTGT".repeat(200);
+        let table = "G".repeat(4000);
+        for text in [code, gene, table] {
+            for ext in ["ts", "mts", "fasta"] {
+                let kind = detect_bytes(text.as_bytes(), Some(ext));
+                assert_eq!(kind, Err(DetectError::Unknown), "{ext}: {:.20}", text);
+            }
+        }
+        // İkili bir dosyada art arda gelen "G"ler ya da tek renkli resim de yayın değildir.
+        for dot in [
+            &b"G"[..],
+            &[0x47, 0x47, 0x47, 0xFF],
+            &[0xA0, 0x47, 0x2B, 0xFF],
+        ] {
+            let picture = [&[0, 0, 2, 0][..], &dot.repeat(2000)].concat();
+            let kind = detect_bytes(&picture, Some("tga"));
+            assert_eq!(kind, Err(DetectError::Unknown), "{dot:x?}");
+        }
+        // UTF-16 altyazıda aynı boyda satırlar art arda gelirse aynı harf 188 baytta bir yinelenir.
+        let sign = |n: usize| {
+            let word = if n.is_multiple_of(2) {
+                "假日"
+            } else {
+                "假期"
+            };
+            let line = format!("Dialogue: 0,0:01:0{n}.00,0:01:0{n}.90,Sign,,0,0,0,,{word}");
+            format!("{line:<93}\n")
+        };
+        let signs: String = (0..9).map(sign).collect();
+        let wide = |s: &str| {
+            s.encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<u8>>()
+        };
+        let ass = [
+            &[0xFF, 0xFE][..],
+            &wide("[Script Info]\n[Events]\n"),
+            &wide(&signs),
+        ]
+        .concat();
+        assert!(transport_stream(&ass).is_some());
+        assert_eq!(
+            detect_bytes(&ass, Some("ass")).map(|d| d.format),
+            Ok(Format::Ass)
+        );
     }
 
     #[test]

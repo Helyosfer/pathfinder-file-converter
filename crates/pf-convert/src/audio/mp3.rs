@@ -294,6 +294,10 @@ fn write_out(out: &mut impl Write, buf: &[u8]) -> Result<(), ConvertError> {
 }
 
 impl<W: Write + Seek> super::Encoder for Encoder<W> {
+    fn merges_channels(&self) -> bool {
+        self.mix.merges()
+    }
+
     fn write(&mut self, samples: &[i32]) -> Result<(), ConvertError> {
         let stereo = self.mix.out_channels() == 2;
         let Self {

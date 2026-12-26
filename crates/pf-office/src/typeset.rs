@@ -811,11 +811,7 @@ pub(crate) fn cut_text(doc: &PagedDocument) -> bool {
                     false
                 }
                 FrameItem::Text(t) => {
-                    let blank = t
-                        .text
-                        .chars()
-                        .all(|c| c.is_whitespace() || is_zero_width(c));
-                    !blank && end.is_some_and(|end| y - t.size.to_pt() * 0.35 > end)
+                    !invisible(&t.text) && end.is_some_and(|end| y - t.size.to_pt() * 0.35 > end)
                 }
                 FrameItem::Group(g) => {
                     let end = if marked(&g.frame) {
@@ -834,6 +830,11 @@ pub(crate) fn cut_text(doc: &PagedDocument) -> bool {
 
 fn is_zero_width(c: char) -> bool {
     matches!(c, '\u{200b}' | '\u{200c}' | '\u{2060}')
+}
+
+/// Yazıda görünen harf yok: boşluklar ve dizerken boş satır, satır sonu, resim için konan harfler.
+pub(crate) fn invisible(t: &str) -> bool {
+    t.chars().all(|c| c.is_whitespace() || is_zero_width(c))
 }
 
 /// Bitmiş sayfayı beklerken az yer tutsun: motorun iç işaretleri atılır, yalnız taşıma yapan

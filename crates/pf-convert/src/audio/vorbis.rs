@@ -64,6 +64,10 @@ impl<W: Write> Encoder<W> {
 }
 
 impl<W: Write> super::Encoder for Encoder<W> {
+    fn merges_channels(&self) -> bool {
+        self.mix.merges()
+    }
+
     fn write(&mut self, samples: &[i32]) -> Result<(), ConvertError> {
         let ch = self.mix.out_channels();
         let mixed = self.mix.apply(samples);

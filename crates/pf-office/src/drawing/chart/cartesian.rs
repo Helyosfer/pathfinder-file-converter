@@ -326,16 +326,16 @@ fn values<'a>(
             let own = g.series.first().map_or("General", |s| &s.code);
             let code = axis.and_then(|a| a.code.as_deref()).unwrap_or(own);
             let code = if g.percent && !code.contains('%') {
-                builtin(9, locale)
+                builtin(9, locale).into_owned()
             } else {
-                code
+                code.to_owned()
             };
             out.push(Values {
                 axis,
                 lo: f64::MAX,
                 hi: f64::MIN,
                 percent: false,
-                code: code.to_owned(),
+                code,
             });
             out.len() - 1
         });

@@ -16,6 +16,7 @@
 // - OpenH264 bileşeni bellekte taklit edilir (ağ yok): indirme ~4 sn sürer ve iptal edilebilir;
 //   `?h264=hata` indirmeyi `network` ile, `?h264=bozuk` kurulu ama bozuk başlatır; bileşen kurulu
 //   ve açık değilken H.264'e kodlama gereken işler (ör. `klip.webm` → MP4) `needsH264` ile biter,
+// - `eski` ile başlayan altyazı eski kodlamalıymış gibi kendi biçimini de sunar ("SRT (UTF-8)"),
 // - ayarlar localStorage'da tutulur; adres `?sifirla` ile açılırsa silinir (ilk açılış yeniden görünür).
 import type {
   Api,
@@ -58,6 +59,7 @@ const TARGETS: Partial<Record<Format, Format[]>> = {
   mkv: ['mp4', 'mp3', 'webm', 'mov', 'm4a', 'gif', 'wav', 'avi', 'flac', 'ogg'],
   webm: ['mp4', 'mp3', 'gif', 'mov', 'm4a', 'mkv', 'wav', 'avi', 'flac', 'ogg'],
   avi: ['mp4', 'mp3', 'mkv', 'webm', 'mov', 'gif', 'm4a', 'wav', 'flac', 'ogg'],
+  ts: ['mp4', 'mkv', 'mp3', 'mov', 'm4a', 'webm', 'gif', 'wav', 'avi', 'flac', 'ogg'],
   mp3: ['wav', 'ogg', 'm4a', 'flac'],
   wav: ['mp3', 'flac', 'm4a', 'ogg'],
   flac: ['mp3', 'wav', 'm4a', 'ogg'],
@@ -68,19 +70,25 @@ const TARGETS: Partial<Record<Format, Format[]>> = {
   ods: ['pdf'],
   xlsx: ['pdf'],
   pptx: ['pdf'],
+  srt: ['vtt', 'txt', 'ass'],
+  vtt: ['srt', 'txt', 'ass'],
+  ass: ['srt', 'txt', 'vtt'],
+  txt: ['srt', 'vtt', 'ass'],
 };
 
 const EXT: Record<string, Format> = {
   ott: 'odt', fodt: 'odt', ods: 'ods', ots: 'ods', fods: 'ods',
   png: 'png', jpg: 'jpeg', jpeg: 'jpeg', webp: 'webp', svg: 'svg', pdf: 'pdf', heic: 'heic', gif: 'gif',
-  avif: 'avif', jxl: 'jxl', tif: 'tiff', tiff: 'tiff', mp4: 'mp4', mov: 'mov', mkv: 'mkv', webm: 'webm', avi: 'avi', mp3: 'mp3',
+  avif: 'avif', jxl: 'jxl', tif: 'tiff', tiff: 'tiff', mp4: 'mp4', mov: 'mov', mkv: 'mkv', webm: 'webm', avi: 'avi', ts: 'ts', mts: 'ts', m2ts: 'ts', mp3: 'mp3',
   wav: 'wav', flac: 'flac', ogg: 'ogg', opus: 'ogg', m4a: 'm4a', aac: 'm4a', docx: 'docx', odt: 'odt', xlsx: 'xlsx', pptx: 'pptx', ppsx: 'pptx', epub: 'epub',
+  srt: 'srt', vtt: 'vtt', ass: 'ass', ssa: 'ass', txt: 'txt',
 };
 
 const KIND: Partial<Record<Format, Kind>> = {
   ods: 'document',
-  pdf: 'pdf', mp4: 'video', mov: 'video', mkv: 'video', webm: 'video', avi: 'video', mp3: 'audio',
+  pdf: 'pdf', mp4: 'video', mov: 'video', mkv: 'video', webm: 'video', avi: 'video', ts: 'video', mp3: 'audio',
   wav: 'audio', flac: 'audio', ogg: 'audio', m4a: 'audio', docx: 'document', odt: 'document', xlsx: 'document', pptx: 'document', epub: 'document',
+  srt: 'subtitle', vtt: 'subtitle', ass: 'subtitle', txt: 'subtitle',
 };
 
 /** Önizleme dosyalarının boyutları; listede olmayanlar addan türetilir. */
@@ -111,6 +119,8 @@ const SIZE: Record<string, number> = {
   'taranmis-fatura.pdf': 6_850_000,
   'imzali-belge.pdf': 3_400_000,
   'gezi-notlari.odt': 38_000,
+  'film.srt': 96_400,
+  'dizi-altyazi.ass': 214_000,
   'butce.ods': 61_000,
   'notlar.docx': 54_000,
   'sunum.pptx': 7_300_000,
@@ -124,9 +134,10 @@ function info(path: string): FileInfo {
   const name = fileName(path);
   const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
   const format = EXT[ext] ?? null;
-  const targets: Suggestion[] = (format && TARGETS[format] ? TARGETS[format]! : []).map((f, i) => ({
+  const own = format && KIND[format] === 'subtitle' && name.startsWith('eski') ? [format] : [];
+  const targets: Suggestion[] = [...own, ...((format && TARGETS[format]) || [])].map((f, i) => ({
     format: f,
-    label: label(f),
+    label: own.includes(f) ? `${label(f)} (UTF-8)` : label(f),
     top: i < 3,
   }));
   return {
@@ -534,7 +545,7 @@ export const api: Api = {
 
   reveal: async (path) => console.info('[demo] klasörde göster:', path),
 
-  appVersion: async () => '0.2.0',
+  appVersion: async () => '0.2.1',
 
   openh264Status: async () => h264Snapshot(),
 

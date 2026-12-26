@@ -147,8 +147,8 @@ recipe_of() { # $1: bileşen adı, $2...: ek girdiler
     printf '%s\n' "$COMMON_RECIPE" "$HARDEN" "$compiler_id" "$@"; } | sha256sum | cut -d' ' -f1
 }
 OPENH264_SHIM="$ROOT/scripts/ffmpeg/openh264-shim/pf_openh264.c"
-# FFmpeg'in henüz sürüme girmemiş güvenlik düzeltmeleri (scripts/ffmpeg/patches, ad sırasıyla; ayrıntı
-# docs/ffmpeg.md). Tarife girer: biri değişince ffmpeg yeniden derlenir.
+# FFmpeg'in henüz sürüme girmemiş güvenlik düzeltmeleri ve kendi süzgecimiz (scripts/ffmpeg/patches, ad sırasıyla;
+# ayrıntı docs/ffmpeg.md). Tarife girer: biri değişince ffmpeg yeniden derlenir.
 PATCHES=("$ROOT"/scripts/ffmpeg/patches/*.patch)
 [ -f "${PATCHES[0]}" ] || die "scripts/ffmpeg/patches boş ya da yok"
 PATCH_SUM="$(cat "${PATCHES[@]}" | sha256sum | cut -d' ' -f1)"

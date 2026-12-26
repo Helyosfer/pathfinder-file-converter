@@ -7,8 +7,9 @@ pf-ffmpeg.exe (separate program, LGPL-2.1-or-later)
   FFmpeg 9.1, built by scripts/build-ffmpeg.sh with PF_TARGET=x86_64-pc-windows-msvc.
   Build configuration: licenses/ffmpeg/buildconf.txt.
   Fixes from the FFmpeg repository that are not in a release yet are applied
-  (scripts/ffmpeg/patches). One change of our own: libavcodec/mf_utils.h passes VARIANT_TRUE (-1)
-  instead of 1 for VT_BOOL values, so that the Windows H.264 encoder enables CABAC.
+  (scripts/ffmpeg/patches). Two changes of our own: the drop_user_data filter (patch 30) removes camera
+  records from copied video, and libavcodec/mf_utils.h passes VARIANT_TRUE (-1) instead of 1 for
+  VT_BOOL values, so that the Windows H.264 encoder enables CABAC.
   The build script applies all of them.
 
 libmp3lame.dll (loaded at run time, LGPL-2.0-or-later)

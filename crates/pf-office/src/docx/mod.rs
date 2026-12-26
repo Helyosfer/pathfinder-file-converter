@@ -423,12 +423,7 @@ fn compose_with(
         notes[1].as_deref().map(parse).transpose()?,
     ];
     // Grafiklerdeki sayılar belgenin dilinde yazılır.
-    let turkish = styles
-        .run
-        .lang
-        .as_deref()
-        .is_some_and(|l| l.starts_with("tr"));
-    let locale = if turkish { Locale::Tr } else { Locale::En };
+    let locale = Locale::of_document(styles.run.lang.as_deref().into_iter());
     let mut w = Writer::new(
         &pkg,
         fonts,

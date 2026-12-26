@@ -9,6 +9,7 @@ pub enum Kind {
     Audio,
     Pdf,
     Document,
+    Subtitle,
 }
 
 /// Tanınan biçimler. Tanınan her biçim henüz dönüştürülemeyebilir; neyin neye dönüştüğü
@@ -33,6 +34,8 @@ pub enum Format {
     Mkv,
     Webm,
     Avi,
+    /// MPEG-TS: yayın kaydı, indirilmiş film, kamera (`.mts`); yalnız okunur.
+    Ts,
     Mp3,
     Wav,
     Flac,
@@ -46,10 +49,16 @@ pub enum Format {
     Pptx,
     Xlsx,
     Epub,
+    Srt,
+    Vtt,
+    /// ASS ve eski SSA.
+    Ass,
+    /// Düz metin: altyazıdan yazılır; altyazıya yalnız süreleri varsa çevrilir.
+    Txt,
 }
 
 impl Format {
-    pub const ALL: [Format; 30] = [
+    pub const ALL: [Format; 35] = [
         Format::Png,
         Format::Jpeg,
         Format::Webp,
@@ -67,6 +76,7 @@ impl Format {
         Format::Mkv,
         Format::Webm,
         Format::Avi,
+        Format::Ts,
         Format::Mp3,
         Format::Wav,
         Format::Flac,
@@ -80,6 +90,10 @@ impl Format {
         Format::Pptx,
         Format::Xlsx,
         Format::Epub,
+        Format::Srt,
+        Format::Vtt,
+        Format::Ass,
+        Format::Txt,
     ];
 
     pub fn kind(self) -> Kind {
@@ -87,9 +101,10 @@ impl Format {
         match self {
             Png | Jpeg | Webp | Gif | Bmp | Tiff | Ico | Avif | Heic | Jxl | Svg => Kind::Image,
             Pdf => Kind::Pdf,
-            Mp4 | Mov | Mkv | Webm | Avi => Kind::Video,
+            Mp4 | Mov | Mkv | Webm | Avi | Ts => Kind::Video,
             Mp3 | Wav | Flac | Ogg | M4a => Kind::Audio,
             Docx | Doc | Odt | Ods | Rtf | Pptx | Xlsx | Epub => Kind::Document,
+            Srt | Vtt | Ass | Txt => Kind::Subtitle,
         }
     }
 
@@ -114,6 +129,7 @@ impl Format {
             Mkv => "mkv",
             Webm => "webm",
             Avi => "avi",
+            Ts => "ts",
             Mp3 => "mp3",
             Wav => "wav",
             Flac => "flac",
@@ -127,6 +143,10 @@ impl Format {
             Pptx => "pptx",
             Xlsx => "xlsx",
             Epub => "epub",
+            Srt => "srt",
+            Vtt => "vtt",
+            Ass => "ass",
+            Txt => "txt",
         }
     }
 
@@ -151,6 +171,7 @@ impl Format {
             Mkv => "MKV",
             Webm => "WEBM",
             Avi => "AVI",
+            Ts => "TS",
             Mp3 => "MP3",
             Wav => "WAV",
             Flac => "FLAC",
@@ -164,6 +185,10 @@ impl Format {
             Pptx => "PPTX",
             Xlsx => "XLSX",
             Epub => "EPUB",
+            Srt => "SRT",
+            Vtt => "VTT",
+            Ass => "ASS",
+            Txt => "TXT",
         }
     }
 
@@ -190,6 +215,7 @@ impl Format {
             "mkv" | "mka" => Mkv,
             "webm" | "weba" => Webm,
             "avi" => Avi,
+            "ts" | "mts" | "m2ts" | "m2t" => Ts,
             "mp3" => Mp3,
             "wav" | "wave" => Wav,
             "flac" => Flac,
@@ -205,6 +231,10 @@ impl Format {
             "pptx" | "pptm" | "ppsx" | "ppsm" | "potx" | "potm" => Pptx,
             "xlsx" | "xlsm" | "xltx" | "xltm" => Xlsx,
             "epub" => Epub,
+            "srt" => Srt,
+            "vtt" => Vtt,
+            "ass" | "ssa" => Ass,
+            "txt" => Txt,
             _ => return None,
         };
         Some(f)
@@ -239,6 +269,7 @@ mod tests {
         assert_eq!(Format::from_ext("xlsb"), None);
         assert_eq!(Format::from_ext("ott"), Some(Format::Odt));
         assert_eq!(Format::from_ext("FODS"), Some(Format::Ods));
+        assert_eq!(Format::from_ext("ssa"), Some(Format::Ass));
     }
 
     #[test]

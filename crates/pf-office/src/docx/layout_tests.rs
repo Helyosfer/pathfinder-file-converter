@@ -3265,4 +3265,17 @@ fn a_font_that_shows_nothing_is_not_reported() {
     let unknown = |t: &str| aptos(t).replace("Aptos", "Kurumsal Yazı");
     assert_eq!(told(&unknown("<w:t>iki</w:t>")), missing);
     assert_eq!(told(&unknown("<w:t xml:space=\"preserve\"> </w:t>")), []);
+    // Boş satır, satır sonu ve dipnot ayırıcısı görünmez harflerle dizilir; yazı tipleri görünmez.
+    assert_eq!(told(&aptos("<w:br/>")), []);
+    let empty =
+        r#"<w:p><w:pPr><w:rPr><w:rFonts w:ascii="Aptos" w:hAnsi="Aptos"/></w:rPr></w:pPr></w:p>"#;
+    assert_eq!(told(&(p("", "bir") + empty + &p("", "iki"))), []);
+    let styles = r#"<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Aptos" w:hAnsi="Aptos"/></w:rPr></w:rPrDefault></w:docDefaults>"#;
+    let shown = r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr><w:t>bir</w:t></w:r></w:p>"#;
+    let (_, warnings) = made(Parts {
+        body: shown,
+        styles,
+        ..Default::default()
+    });
+    assert_eq!(warnings, []);
 }

@@ -27,6 +27,14 @@ describe('i18n catalogs', () => {
     expect(keys(tr).sort()).toEqual(keys(en).sort());
   });
 
+  it('the first screen names every kind of file that can be dropped', () => {
+    for (const text of [en.drop.subtitle, tr.drop.subtitle]) {
+      for (const name of ['HEIC', 'SVG', 'PDF', 'Word', 'Excel', 'PowerPoint', 'MP4', 'TS', 'MP3', 'SRT']) {
+        expect(text).toContain(name);
+      }
+    }
+  });
+
   it('no translation is empty', () => {
     const get = (o: unknown, k: string) => k.split('.').reduce<unknown>((v, p) => (v as Record<string, unknown>)[p], o);
     for (const k of keys(en)) {
@@ -48,10 +56,26 @@ describe('i18n catalogs', () => {
       'unsupported', 'read', 'decode', 'encrypted', 'tooLarge', 'highBitDepth', 'hdr', 'noAudio', 'unsupportedCodec', 'encode', 'readOnly', 'noSpace', 'memory',
       'write', 'timeout', 'crashed', 'busy', 'internal', 'alreadySmall', 'cannotReach', 'missingComponent', 'noVideo',
       'needsH264', 'h264Broken', 'gpuBusy', 'gpuLock', 'needsMediaPack', 'cover', 'changed', 'manyPages', 'animated',
+      'noTimes', 'noSubtitles',
     ];
     for (const c of codes) {
       expect(en.errors, c).toHaveProperty(c);
       expect(tr.errors, c).toHaveProperty(c);
+    }
+  });
+
+  it('every note about a lost part has a message', () => {
+    const codes = [
+      'signature', 'attachments', 'formScripts', 'conformance', 'tags', 'damaged',
+      'chart', 'diagram', 'shape', 'textBox', 'nesting', 'columns', 'floatingImage', 'unsupportedImage', 'externalImage',
+      'equation', 'embeddedObject', 'hiddenContent', 'trackedChanges', 'comments', 'fontSubstituted', 'conditionalFormatting',
+      'formulaWithoutValue', 'sheetImage', 'missingLetters', 'speakerNotes', 'slides', 'media',
+      'animation', 'subtitles', 'otherAudio', 'otherChannels', 'otherParts', 'unreadableSound', 'surround', 'songInfo', 'coverArt', 'laterParts', 'afterThirtySeconds',
+      'styling', 'untimedText',
+    ];
+    for (const c of codes) {
+      expect(en.row.note, c).toHaveProperty(c);
+      expect(tr.row.note, c).toHaveProperty(c);
     }
   });
 });

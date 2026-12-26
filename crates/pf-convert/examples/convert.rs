@@ -29,7 +29,11 @@ fn main() {
             for f in &out.files {
                 println!("{}", f.display());
             }
-            eprintln!("{} ms", started.elapsed().as_millis());
+            eprintln!(
+                "{} ms, not: {}",
+                started.elapsed().as_millis(),
+                out.notes.join(",")
+            );
         }
         Err(e) => {
             eprintln!("hata ({}): {e}", e.code());

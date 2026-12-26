@@ -40,6 +40,7 @@
   --color-k-pdf: #FF7F76;
   --color-k-doc: #F0C65A;
   --color-k-gif: #E59FDA;
+  --color-k-sub: #64BEAD;
 
   --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
 }
@@ -90,6 +91,7 @@
     --color-k-pdf: #C23530;
     --color-k-doc: #866000;
     --color-k-gif: #9C3B8C;
+    --color-k-sub: #045C72;
   }
 }
 
@@ -106,6 +108,7 @@
 .pf-k-pdf { --k: var(--color-k-pdf); }
 .pf-k-document { --k: var(--color-k-doc); }
 .pf-k-gif { --k: var(--color-k-gif); }
+.pf-k-subtitle { --k: var(--color-k-sub); }
 .pf-k-other { --k: var(--color-text-3); }
 
 /*
@@ -241,14 +244,19 @@
     box-shadow: 0 0 0 6px color-mix(in oklab, var(--k) 12%, transparent);
   }
 }
-/* Boş ekrandaki klasör. Parçaların arasında zemin renginde ince bir aralık vardır. */
+/* Boş ekrandaki klasör: her sekmede uygulamanın moru. Parçaların arasında zemin renginde ince bir aralık vardır. */
 .pf-hero .pf-paper,
 .pf-hero .pf-front {
-  fill: var(--k);
   stroke: var(--color-bg);
   stroke-width: 3;
   stroke-linejoin: round;
   paint-order: stroke;
+}
+.pf-hero .pf-front {
+  fill: var(--all);
+}
+.pf-hero .pf-paper {
+  fill: var(--k);
 }
 .pf-hero .pf-fold {
   fill: var(--color-bg);
@@ -258,18 +266,27 @@
   stroke: var(--on-k);
 }
 /*
- * Tek türün sekmesinde bütün kâğıtlar klasörün rengindedir; tek parça görünmesinler diye tonları
- * ayrılır: ortadaki en açık, kenarlara doğru klasörün rengine yaklaşır.
+ * Tek türün sekmesinde rengi yalnız kâğıtlar taşır: bu yüzden dolgundurlar ve iki temada aynıdırlar. Mora en yakın
+ * iki renk, mavi ve pembe, klasörden ayrılsın diye biraz daha açıktır. Tek parça görünmesinler diye ortaya doğru
+ * açılırlar.
  */
+.pf-toned.pf-k-image { --sheet: #5CC5F6; }
+.pf-toned.pf-k-video { --sheet: #FC8F4C; }
+.pf-toned.pf-k-audio { --sheet: #52C783; }
+.pf-toned.pf-k-subtitle { --sheet: #3FB9B6; }
+.pf-toned.pf-k-pdf { --sheet: #F7675F; }
+.pf-toned.pf-k-document { --sheet: #F1BD39; }
+.pf-toned.pf-k-gif { --sheet: #F28CCB; }
 .pf-hero .pf-toned .pf-paper {
-  fill: color-mix(in oklab, var(--k) var(--tone), #FFFFFF);
+  fill: color-mix(in oklab, var(--sheet) var(--tone), #FFFFFF);
 }
+/* Kâğıdın arkası "Dosya seç" düğmesinin morudur, simgesi mor mürekkeple çizilir: klasör kâğıtlardan kopuk durmaz. */
 .pf-hero .pf-toned .pf-fold {
-  fill: var(--k);
+  fill: var(--color-grad-1);
   opacity: 1;
 }
 .pf-hero .pf-toned .pf-ink {
-  stroke: color-mix(in oklab, var(--k) 32%, #17131C);
+  stroke: color-mix(in oklab, var(--all) 20%, #17131C);
 }
 /* Üstüne gelince belgeler biraz yükselir. */
 .pf-hero .pf-sheet {

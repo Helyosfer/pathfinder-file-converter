@@ -7,11 +7,12 @@ export { OPENH264_NOTICE } from './openh264Notice';
 
 export type Format =
   | 'png' | 'jpeg' | 'webp' | 'gif' | 'bmp' | 'tiff' | 'ico' | 'avif' | 'heic' | 'jxl' | 'svg' | 'pdf'
-  | 'mp4' | 'mov' | 'mkv' | 'webm' | 'avi'
+  | 'mp4' | 'mov' | 'mkv' | 'webm' | 'avi' | 'ts'
   | 'mp3' | 'wav' | 'flac' | 'ogg' | 'm4a'
-  | 'docx' | 'doc' | 'odt' | 'ods' | 'rtf' | 'pptx' | 'xlsx' | 'epub';
+  | 'docx' | 'doc' | 'odt' | 'ods' | 'rtf' | 'pptx' | 'xlsx' | 'epub'
+  | 'srt' | 'vtt' | 'ass' | 'txt';
 
-export type Kind = 'image' | 'video' | 'audio' | 'pdf' | 'document';
+export type Kind = 'image' | 'video' | 'audio' | 'pdf' | 'document' | 'subtitle';
 
 export interface Suggestion {
   format: Format;

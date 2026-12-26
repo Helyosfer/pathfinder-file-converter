@@ -794,14 +794,6 @@ fn report(
 
 /// Grafiklerdeki sayıların yazılışı slaydın dilindendir.
 fn language(slide: Node) -> Locale {
-    let turkish = slide
-        .descendants()
-        .filter_map(|n| n.attr("lang"))
-        .take(20)
-        .any(|l| l.starts_with("tr"));
-    if turkish {
-        Locale::Tr
-    } else {
-        Locale::En
-    }
+    let langs = slide.descendants().filter_map(|n| n.attr("lang"));
+    Locale::of_document(langs.take(20))
 }

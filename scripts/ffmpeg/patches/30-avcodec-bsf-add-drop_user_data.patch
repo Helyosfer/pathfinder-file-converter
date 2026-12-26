@@ -1,0 +1,320 @@
+Not in the FFmpeg repository: written for Pathfinder, LGPL-2.1-or-later like FFmpeg itself.
+Subject: [PATCH] avcodec/bsf: add drop_user_data
+
+AVCHD cameras, dashcams and some encoders store the recording date, the GPS
+position or the name of the device in user_data_unregistered SEI messages of
+H.264 and HEVC streams. They survive a stream copy. This filter removes them
+and passes everything else on byte for byte.
+
+--- a/libavcodec/bitstream_filters.c
++++ b/libavcodec/bitstream_filters.c
+@@ -35,6 +35,7 @@
+ extern const FFBitStreamFilter ff_dca_core_bsf;
+ extern const FFBitStreamFilter ff_dovi_rpu_bsf;
+ extern const FFBitStreamFilter ff_dovi_split_bsf;
++extern const FFBitStreamFilter ff_drop_user_data_bsf;
+ extern const FFBitStreamFilter ff_dts2pts_bsf;
+ extern const FFBitStreamFilter ff_dv_error_marker_bsf;
+ extern const FFBitStreamFilter ff_eac3_core_bsf;
+--- a/libavcodec/bsf/drop_user_data.c
++++ b/libavcodec/bsf/drop_user_data.c
+@@ -0,0 +1,289 @@
++/*
++ * Drop the user data that cameras and encoders hide in H.264 and HEVC streams
++ *
++ * Copyright (c) 2026 The Pathfinder contributors
++ *
++ * This file is part of FFmpeg.
++ *
++ * FFmpeg is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * FFmpeg is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with FFmpeg; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
++ */
++
++/**
++ * @file
++ * AVCHD cameras, dashcams and some encoders store the recording date, the GPS
++ * position or the name of the device in user_data_unregistered SEI messages.
++ * This filter removes those messages. Everything else is passed on byte for
++ * byte, and so is a unit that cannot be parsed.
++ */
++
++#include <stdint.h>
++#include <string.h>
++
++#include "libavutil/intreadwrite.h"
++#include "libavutil/mem.h"
++
++#include "libavcodec/bsf.h"
++#include "libavcodec/bsf_internal.h"
++#include "libavcodec/h264.h"
++#include "libavcodec/hevc/hevc.h"
++#include "libavcodec/sei.h"
++
++typedef struct DropUserDataContext {
++    int length_size;            ///< bytes of the size before each unit, 0 for start codes
++    uint8_t *buf;
++    unsigned int buf_size;
++} DropUserDataContext;
++
++/** Decoders read the version of x264 from its message to work around old bugs. */
++static const uint8_t x264_uuid[16] = {
++    0xdc, 0x45, 0xe9, 0xbd, 0xe6, 0xd9, 0x48, 0xb7,
++    0x96, 0x2c, 0xd8, 0x20, 0xd9, 0x23, 0xee, 0xef
++};
++
++static int length_size(enum AVCodecID id, const uint8_t *data, int size)
++{
++    if (id == AV_CODEC_ID_H264)
++        return size >= 7 && data[0] == 1 ? (data[4] & 3) + 1 : 0;
++    /* hvcC; the same test as in hevc_mp4toannexb */
++    return size >= 23 && AV_RB24(data) != 1 && AV_RB32(data) != 1 ? (data[21] & 3) + 1 : 0;
++}
++
++/** Size of the header if this is an SEI unit, 0 if it is not. */
++static int sei_header(enum AVCodecID id, const uint8_t *unit, int size)
++{
++    int type;
++
++    if (id == AV_CODEC_ID_H264)
++        return size > 1 && (unit[0] & 0x1f) == H264_NAL_SEI ? 1 : 0;
++    type = size > 2 ? unit[0] >> 1 & 0x3f : 0;
++    return type == HEVC_NAL_SEI_PREFIX || type == HEVC_NAL_SEI_SUFFIX ? 2 : 0;
++}
++
++/** A number written as a run of 0xff bytes and a last byte. */
++static int64_t sei_number(const uint8_t *data, int *pos, int end)
++{
++    int64_t n = 0;
++
++    while (*pos < end && data[*pos] == 0xff) {
++        n += 0xff;
++        (*pos)++;
++    }
++    return *pos < end ? n + data[(*pos)++] : n;
++}
++
++/**
++ * Leave the user data out of an SEI unit.
++ *
++ * @param[out] result the new unit, if its size has changed
++ * @return the new size of the unit (0: nothing is left of it), size if there is
++ *         nothing to drop, or a negative error code
++ */
++static int strip_unit(DropUserDataContext *s, const uint8_t *unit, int size,
++                      int header, const uint8_t **result)
++{
++    uint8_t *raw, *stripped;
++    int end = 0, zeros = 0, pos = header, kept = header, out = 0;
++
++    av_fast_malloc(&s->buf, &s->buf_size, 2 * (size_t)size);
++    if (!s->buf)
++        return AVERROR(ENOMEM);
++    raw      = s->buf;
++    stripped = s->buf + size;
++
++    for (int i = 0; i < size; i++) {
++        if (zeros >= 2 && unit[i] == 3) {
++            zeros = 0;
++            continue;
++        }
++        zeros = unit[i] ? 0 : zeros + 1;
++        raw[end++] = unit[i];
++    }
++    /* the stop bit and the zero bytes after it */
++    while (end > header && !raw[end - 1])
++        end--;
++    if (end > header && raw[end - 1] == 0x80)
++        end--;
++
++    while (pos < end) {
++        int start = pos, payload;
++        int64_t type = sei_number(raw, &pos, end);
++        int64_t left = sei_number(raw, &pos, end);
++
++        payload = FFMIN(left, end - pos);
++        pos    += payload;
++        if (type == SEI_TYPE_USER_DATA_UNREGISTERED &&
++            (payload < 16 || memcmp(raw + pos - payload, x264_uuid, 16)))
++            continue;
++        memmove(raw + kept, raw + start, pos - start);
++        kept += pos - start;
++    }
++    if (kept >= end)
++        return size;
++    if (kept == header)
++        return 0;
++
++    raw[kept++] = 0x80;
++    zeros = 0;
++    for (int i = 0; i < kept; i++) {
++        int escape = zeros >= 2 && raw[i] <= 3;
++
++        /* only a unit that was not escaped properly does not get smaller */
++        if (out + escape + 1 >= size)
++            return 0;
++        if (escape) {
++            stripped[out++] = 3;
++            zeros = 0;
++        }
++        stripped[out++] = raw[i];
++        zeros = raw[i] ? 0 : zeros + 1;
++    }
++    *result = stripped;
++    return out;
++}
++
++/** Position of the next 00 00 01, or size. */
++static int next_start_code(const uint8_t *data, int pos, int size)
++{
++    for (pos += 2; pos < size; pos++) {
++        const uint8_t *one = memchr(data + pos, 1, size - pos);
++
++        if (!one)
++            break;
++        pos = one - data;
++        if (!one[-1] && !one[-2])
++            return pos - 2;
++    }
++    return size;
++}
++
++static int drop_user_data_filter(AVBSFContext *ctx, AVPacket *pkt)
++{
++    DropUserDataContext *s = ctx->priv_data;
++    const enum AVCodecID id = ctx->par_in->codec_id;
++    const uint8_t *extradata;
++    size_t extradata_size;
++    int ret, pos, out, units = 0, dropped = 0;
++
++    ret = ff_bsf_get_packet_ref(ctx, pkt);
++    if (ret < 0)
++        return ret;
++
++    extradata = av_packet_get_side_data(pkt, AV_PKT_DATA_NEW_EXTRADATA, &extradata_size);
++    if (extradata && extradata_size <= INT_MAX)
++        s->length_size = length_size(id, extradata, extradata_size);
++
++    pos = out = s->length_size ? 0 : next_start_code(pkt->data, 0, pkt->size);
++    while (pos < pkt->size) {
++        int prefix = s->length_size ? s->length_size : 3;
++        int size = 0, next, zeros = 0, left, header;
++
++        if (s->length_size) {
++            if (pkt->size - pos >= prefix)
++                for (int i = 0; i < prefix; i++)
++                    size = (unsigned)size << 8 | pkt->data[pos + i];
++            else
++                size = -1;
++            if (size < 0 || size > pkt->size - pos - prefix) {
++                /* damaged: the rest is passed on as it is */
++                if (out != pos)
++                    memmove(pkt->data + out, pkt->data + pos, pkt->size - pos);
++                out  += pkt->size - pos;
++                units++;
++                break;
++            }
++            next = pos + prefix + size;
++        } else {
++            next = next_start_code(pkt->data, pos + 3, pkt->size);
++            size = next - pos - prefix;
++        }
++
++        header = sei_header(id, pkt->data + pos + prefix, size);
++        if (header) {
++            const uint8_t *unit;
++
++            /* zero bytes before the next start code belong to it */
++            while (!s->length_size && zeros < size && !pkt->data[next - 1 - zeros])
++                zeros++;
++            left = strip_unit(s, pkt->data + pos + prefix, size - zeros, header, &unit);
++            if (left < 0) {
++                ret = left;
++                goto fail;
++            }
++            if (left != size - zeros) {
++                ret = av_packet_make_writable(pkt);
++                if (ret < 0)
++                    goto fail;
++                dropped = 1;
++                if (!left) {
++                    pos = next;
++                    continue;
++                }
++                for (int i = 0; i < s->length_size; i++)
++                    pkt->data[pos + i] = left >> 8 * (prefix - 1 - i);
++                memcpy(pkt->data + pos + prefix, unit, left);
++                memset(pkt->data + pos + prefix + left, 0, zeros);
++                size = left + zeros;
++            }
++        }
++        if (out != pos)
++            memmove(pkt->data + out, pkt->data + pos, prefix + size);
++        out += prefix + size;
++        units++;
++        pos = next;
++    }
++
++    if (dropped) {
++        if (!units) {
++            /* a packet with nothing in it would mean the end of the stream */
++            ret = AVERROR(EAGAIN);
++            goto fail;
++        }
++        av_shrink_packet(pkt, out);
++    }
++    return 0;
++
++fail:
++    av_packet_unref(pkt);
++    return ret;
++}
++
++static int drop_user_data_init(AVBSFContext *ctx)
++{
++    DropUserDataContext *s = ctx->priv_data;
++
++    s->length_size = length_size(ctx->par_in->codec_id, ctx->par_in->extradata,
++                                 ctx->par_in->extradata_size);
++    return 0;
++}
++
++static void drop_user_data_close(AVBSFContext *ctx)
++{
++    DropUserDataContext *s = ctx->priv_data;
++
++    av_freep(&s->buf);
++}
++
++static const enum AVCodecID drop_user_data_codec_ids[] = {
++    AV_CODEC_ID_H264, AV_CODEC_ID_HEVC, AV_CODEC_ID_NONE,
++};
++
++const FFBitStreamFilter ff_drop_user_data_bsf = {
++    .p.name         = "drop_user_data",
++    .p.codec_ids    = drop_user_data_codec_ids,
++    .priv_data_size = sizeof(DropUserDataContext),
++    .init           = drop_user_data_init,
++    .close          = drop_user_data_close,
++    .filter         = drop_user_data_filter,
++};
+--- a/libavcodec/bsf/Makefile
++++ b/libavcodec/bsf/Makefile
+@@ -28,6 +28,7 @@
+ OBJS-$(CONFIG_HEVC_METADATA_BSF)          += bsf/h265_metadata.o
+ OBJS-$(CONFIG_DOVI_RPU_BSF)               += bsf/dovi_rpu.o
+ OBJS-$(CONFIG_DOVI_SPLIT_BSF)             += bsf/dovi_split.o
++OBJS-$(CONFIG_DROP_USER_DATA_BSF)         += bsf/drop_user_data.o
+ OBJS-$(CONFIG_HEVC_MP4TOANNEXB_BSF)       += bsf/hevc_mp4toannexb.o
+ OBJS-$(CONFIG_IMX_DUMP_HEADER_BSF)        += bsf/imx_dump_header.o
+ OBJS-$(CONFIG_JPEGAPP_BSF)                += bsf/jpegapp.o

@@ -564,9 +564,12 @@ fn cancelled_video_kills_ffmpeg_and_leaves_nothing() {
     );
     assert_eq!(r, Err("cancelled".to_string()), "{:?}", seen.borrow());
     assert!(seen.borrow().iter().any(|p| *p > 0.2 && *p < 0.95));
-    // İşçinin bellek sınırı videoya geçmez: ekran kartı sürücüsü çok yer ayırabilir.
+    // İşçinin bellek sınırı işlemcide çalışan videoya da geçer: bozuk bir kayıt bilgisayarı dondurmasın.
     #[cfg(target_os = "linux")]
-    assert_eq!(limit.into_inner().as_deref(), Some("unlimited"));
+    {
+        let limit = limit.into_inner().unwrap();
+        assert!(limit.parse::<u64>().is_ok(), "{limit}");
+    }
     // ffmpeg ölüm bağıyla ölür (sinyal eşzamansız: kısa bir süre tanınır).
     let needle = d.path().to_string_lossy().into_owned();
     let t = Instant::now();

@@ -138,9 +138,10 @@ impl PageStyle {
         }
         // Yazılmamış ölçüler LibreOffice'in varsayılanıdır: bölgenin kâğıdı ve 2 cm kenar.
         let side = |k: &str| b.len(k).unwrap_or(56.7).clamp(0.0, 5000.0);
-        let paper = match locale {
-            Locale::En => (612.0, 792.0),
-            Locale::Tr => (595.3, 841.9),
+        let paper = if locale.letter() {
+            (612.0, 792.0)
+        } else {
+            (595.3, 841.9)
         };
         let size = (
             b.len("page-width").unwrap_or(paper.0).clamp(36.0, 14_400.0),

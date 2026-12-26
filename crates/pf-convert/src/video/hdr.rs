@@ -475,6 +475,7 @@ mod tests {
         let o = |s: &str| (!s.is_empty()).then(|| s.to_string());
         Stream {
             index: 0,
+            id: None,
             kind: Kind::Video,
             codec: "hevc".into(),
             attached_pic: false,
@@ -492,6 +493,8 @@ mod tests {
                 transfer: o(t),
             },
             dovi: dovi.map(|(profile, compat)| Dovi { profile, compat }),
+            interlaced: false,
+            start: 0.0,
         }
     }
 

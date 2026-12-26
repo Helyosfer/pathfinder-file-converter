@@ -14,7 +14,7 @@ use super::paint::Painter;
 use super::shape::{turned, Frame};
 use super::{emu, emu_number, percent, symbols};
 use crate::docx::math;
-use crate::typeset::{is_rtl, lit, map_font, pt, OWN};
+use crate::typeset::{invisible, is_rtl, lit, map_font, pt, OWN};
 use crate::warning::Warning;
 use crate::xml::{kids_of, real, NodeExt};
 
@@ -860,7 +860,7 @@ impl Painter<'_, '_> {
                 };
                 let _ = write!(out, "#text({a}, {})", lit(&text));
             }
-            if t.trim().is_empty() {
+            if invisible(t) {
                 self.warn.unseen_font(known);
             }
         }

@@ -5,6 +5,9 @@
 
 mod names;
 
+use std::borrow::Cow;
+
+use crate::region::known_elsewhere;
 use crate::Locale;
 pub(crate) use names::date_word;
 use names::Lang;
@@ -58,26 +61,50 @@ fn shown(text: String, sec: &Section) -> Shown {
 
 struct Marks {
     decimal: char,
-    group: char,
+    group: Group,
+}
+
+/// Binlik ayırıcı.
+#[derive(Clone, Copy)]
+struct Group {
+    mark: char,
+    /// Binlikten sonrası ikişer ayrılır (12,34,567).
+    lakh: bool,
+}
+
+impl Group {
+    /// Sağdan `placed` basamak yazıldıktan sonra ayırıcı gelir mi.
+    fn cuts(self, placed: usize) -> bool {
+        match self.lakh {
+            true => placed >= 3 && placed % 2 == 1,
+            false => placed > 0 && placed.is_multiple_of(3),
+        }
+    }
 }
 
 fn marks(l: Locale) -> Marks {
-    match l {
-        Locale::En => Marks {
-            decimal: '.',
-            group: ',',
-        },
-        Locale::Tr => Marks {
-            decimal: ',',
-            group: '.',
-        },
+    let ((decimal, mark), lakh) = match l {
+        Locale::En => (('.', ','), false),
+        Locale::Tr => ((',', '.'), false),
+        Locale::Other(r) => (r.marks, r.lakh),
+    };
+    Marks {
+        decimal,
+        group: Group { mark, lakh },
     }
 }
 
 /// Yerleşik biçim numaraları (ECMA-376 18.8.30). Tarih ve para birimi bölgeye göre değişir; dosya
 /// tanımlarını yazmadıysa Excel bilgisayarınkini kullanır.
-pub(crate) fn builtin(id: u32, l: Locale) -> &'static str {
-    let tr = l == Locale::Tr;
+pub(crate) fn builtin(id: u32, l: Locale) -> Cow<'static, str> {
+    let plain = |tr| fixed_builtin(known_elsewhere(id), tr).into();
+    match l {
+        Locale::Other(r) => r.code(id).map_or_else(|| plain(false), Cow::from),
+        _ => plain(l == Locale::Tr),
+    }
+}
+
+fn fixed_builtin(id: u32, tr: bool) -> &'static str {
     let own = |en: &'static str, own: &'static str| if tr { own } else { en };
     match id {
         1 => "0",
@@ -242,6 +269,13 @@ fn tokenize(code: &str) -> Vec<Section> {
                 let n = if starts(&c, i - 1, "a/p") { 3 } else { 5 };
                 s.toks.push(Tok::AmPm(c[i - 1..i - 1 + n].iter().collect()));
                 i += n - 1;
+            }
+            // `aaa`, `aaaa`: haftanın günü (Japonca, Çince ve Korece belgelerde).
+            'A' | 'a' if starts(&c, i - 1, "aaa") => {
+                let rest = c[i..].iter();
+                let n = rest.take_while(|x| matches!(x, 'a' | 'A')).count();
+                s.toks.push(Tok::Date('a', n + 1));
+                i += n;
             }
             _ if "ymdhseg".contains(ch.to_ascii_lowercase()) => {
                 let k = ch.to_ascii_lowercase();
@@ -552,13 +586,15 @@ pub(crate) fn number(v: f64, code: &str, l: Locale, rule: impl Into<Rule>) -> Sh
     })
 }
 
-/// Bilgisayarın uzun tarihi ve saati (Windows'un ABD ve Türkiye ayarı).
+/// Bilgisayarın uzun tarihi ve saati (Windows'un o bölgedeki ayarı).
 fn system(kind: char, l: Locale) -> &'static str {
     match (kind, l) {
         ('d', Locale::En) => "dddd, mmmm d, yyyy",
         ('d', Locale::Tr) => "d mmmm yyyy dddd",
+        ('d', Locale::Other(r)) => r.long,
         (_, Locale::En) => "h:mm:ss AM/PM",
         (_, Locale::Tr) => "hh:mm:ss",
+        (_, Locale::Other(r)) => r.time,
     }
 }
 
@@ -720,15 +756,15 @@ pub(crate) fn precise(v: f64, l: Locale) -> String {
 }
 
 /// Basamakları yer tutuculara sağdan sola yerleştirir; sığmayanlar en soldaki yere yazılır.
-fn seat(digits: &str, toks: &[Tok], group: Option<char>) -> String {
+fn seat(digits: &str, toks: &[Tok], group: Option<Group>) -> String {
     let digits: Vec<char> = digits.chars().collect();
     let is_digit = |t: &Tok| matches!(t, Tok::Digit(_));
     let first = toks.iter().position(is_digit).unwrap_or(toks.len());
     let (mut left, mut placed) = (digits.len(), 0);
     let mut rev: Vec<char> = Vec::new();
     let mut put = |c: char, rev: &mut Vec<char>| {
-        if let Some(g) = group.filter(|_| placed > 0 && placed % 3 == 0) {
-            rev.push(if c == BLANK { ' ' } else { g });
+        if let Some(g) = group.filter(|g| g.cuts(placed)) {
+            rev.push(if c == BLANK { ' ' } else { g.mark });
         }
         placed += 1;
         rev.push(c);
@@ -1159,6 +1195,7 @@ fn date(v: f64, sec: &Section, l: Locale, rule: Rule) -> Option<String> {
             Tok::Date('m', n) => out += &lang.month(l, mo, *n, with_day),
             Tok::Date('d', n @ (1 | 2)) => out += &pad(i64::from(d), *n),
             Tok::Date('d', n) => out += lang.day(l, wd, *n),
+            Tok::Date('a', n) => out += &lang.weekday(l, wd, *n),
             Tok::Date('h', n) if !whole('h') => out += &pad(h12, *n),
             Tok::Date('s', n) if !whole('s') => out += &pad(s % 60, *n),
             Tok::Date('h', n) | Tok::Elapsed('h', n) => out += &pad(total / 3600, *n),
@@ -1506,12 +1543,346 @@ mod tests {
             (46391.5, 22, "1/4/2027 12:00", "4.01.2027 12:00"),
         ] {
             let plain = |s: String| s.replace('\u{2007}', " ");
-            assert_eq!(plain(en(v, builtin(id, Locale::En))), english, "{id}");
-            assert_eq!(plain(tr(v, builtin(id, Locale::Tr))), turkish, "{id}");
+            assert_eq!(plain(en(v, &builtin(id, Locale::En))), english, "{id}");
+            assert_eq!(plain(tr(v, &builtin(id, Locale::Tr))), turkish, "{id}");
         }
         assert_eq!(builtin(163, Locale::En), "General");
+        // Japonya'da kaydedilen dosyanın tarih numaraları (57) burada kısa tarihtir; sayı görünmez.
+        assert_eq!(tr(46_763.0, &builtin(57, Locale::Tr)), "11.01.2028");
+        for (id, same) in [
+            (27, 14),
+            (31, 14),
+            (58, 14),
+            (62, 4),
+            (68, 10),
+            (75, 17),
+            (81, 47),
+        ] {
+            for l in [Locale::En, Locale::Tr, Locale::named("de-DE")] {
+                assert_eq!(builtin(id, l), builtin(same, l), "{id}");
+            }
+        }
         // Dosyada yazan biçim yazıldığı sırada kalır.
         assert_eq!(tr(0.255, "0.00%"), "25,50%");
+    }
+
+    /// 4 Ocak 2027, 18.00. Beklenenler Windows'un o bölgedeki ayarından ve Excel'in orada yazdığından.
+    #[test]
+    fn every_region_writes_dates_and_numbers_its_own_way() {
+        let at = |region: &str, v: f64, code: &dyn Fn(Locale) -> String| {
+            let l = Locale::named(region);
+            let text = number(v, &code(l), l, false).text;
+            text.replace(['\u{2007}', '\u{a0}'], " ")
+        };
+        const DAY: f64 = 46_391.75;
+        for (region, short, middle, stamp, amount) in [
+            (
+                "en-GB",
+                "04/01/2027",
+                "04-Jan-27",
+                "04/01/2027 18:00",
+                "1,234.50",
+            ),
+            (
+                "de-DE",
+                "04.01.2027",
+                "04. Jan 27",
+                "04.01.2027 18:00",
+                "1.234,50",
+            ),
+            (
+                "de-AT",
+                "04.01.2027",
+                "04.Jän.27",
+                "04.01.2027 18:00",
+                "1 234,50",
+            ),
+            (
+                "de-CH",
+                "04.01.2027",
+                "04. Jan 27",
+                "04.01.2027 18:00",
+                "1’234.50",
+            ),
+            (
+                "fr-FR",
+                "04/01/2027",
+                "04-janv-27",
+                "04/01/2027 18:00",
+                "1 234,50",
+            ),
+            (
+                "es-ES",
+                "04/01/2027",
+                "04-ene-27",
+                "04/01/2027 18:00",
+                "1.234,50",
+            ),
+            (
+                "it-IT",
+                "04/01/2027",
+                "04-gen-27",
+                "04/01/2027 18:00",
+                "1.234,50",
+            ),
+            (
+                "pt-BR",
+                "04/01/2027",
+                "04/jan/27",
+                "04/01/2027 18:00",
+                "1.234,50",
+            ),
+            (
+                "nl-NL",
+                "4-1-2027",
+                "4-jan-27",
+                "4-1-2027 18:00",
+                "1.234,50",
+            ),
+            (
+                "sv-SE",
+                "2027-01-04",
+                "04-jan-27",
+                "2027-01-04 18:00",
+                "1 234,50",
+            ),
+            (
+                "en-CA",
+                "2027-01-04",
+                "04-Jan-27",
+                "2027-01-04 18:00",
+                "1,234.50",
+            ),
+            (
+                "ru-RU",
+                "04.01.2027",
+                "04.янв.27",
+                "04.01.2027 18:00",
+                "1 234,50",
+            ),
+            (
+                "ja-JP",
+                "2027/01/04",
+                "04-Jan-27",
+                "2027/01/04 18:00",
+                "1,234.50",
+            ),
+            (
+                "en-AU",
+                "4/01/2027",
+                "4-Jan-27",
+                "4/01/2027 18:00",
+                "1,234.50",
+            ),
+            (
+                "en-IN",
+                "04-01-2027",
+                "04-Jan-27",
+                "04-01-2027 18:00",
+                "1,234.50",
+            ),
+        ] {
+            let own = |id: u32| move |l| builtin(id, l).into_owned();
+            assert_eq!(at(region, DAY, &own(14)), short, "{region}");
+            assert_eq!(at(region, DAY, &own(15)), middle, "{region}");
+            assert_eq!(at(region, DAY, &own(22)), stamp, "{region}");
+            assert_eq!(at(region, 1234.5, &own(4)), amount, "{region}");
+        }
+        for (region, v, id, text) in [
+            ("de-DE", DAY, 16, "04. Jan"),
+            ("de-DE", DAY, 17, "Jan 27"),
+            ("fr-FR", DAY, 17, "janv-27"),
+            ("es-ES", 46_391.25, 20, "6:00"),
+            ("de-DE", 46_391.25, 20, "06:00"),
+            ("de-DE", 46_391.25, 21, "06:00:00"),
+            ("fi-FI", 46_391.25, 21, "6.00.00"),
+            ("el-GR", DAY, 18, "6:00 μμ"),
+            ("de-DE", DAY, 18, "6:00 PM"),
+            ("de-DE", 0.256, 9, "26%"),
+            ("fi-FI", 0.256, 9, "26 %"),
+            // Hindistan'da binlikten sonrası ikişer ayrılır.
+            ("en-IN", 12_345_678.0, 3, "1,23,45,678"),
+            ("en-GB", 12_345_678.0, 3, "12,345,678"),
+            // Para birimi: yeri ve eksinin yazılışı.
+            ("en-GB", -1234.5, 7, "-£1,234.50"),
+            ("en-CA", 1234.5, 7, "$1,234.50"),
+            ("de-DE", -1234.5, 7, "-1.234,50 €"),
+            ("nl-NL", -1234.5, 7, "€ -1.234,50"),
+            ("da-DK", 1234.5, 5, "1.235 kr."),
+            ("de-DE", -1234.5, 39, "-1.234,50  "),
+            ("en-GB", -1234.5, 37, "-1,235"),
+            ("en-GB", 1234.5, 44, " £1,234.50 "),
+            ("de-DE", 1234.5, 44, " 1.234,50 € "),
+        ] {
+            let own = |l| builtin(id, l).into_owned();
+            assert_eq!(at(region, v, &own), text, "{region} {id}");
+        }
+        let written = |code: &'static str| move |_| code.to_owned();
+        for (region, code, text) in [
+            // Bilgisayarın uzun tarihi ve saati.
+            ("en-GB", "[$-F800]dddd, mmmm dd, yyyy", "04 January 2027"),
+            (
+                "de-DE",
+                "[$-F800]dddd, mmmm dd, yyyy",
+                "Montag, 4. Januar 2027",
+            ),
+            (
+                "fr-FR",
+                "[$-F800]dddd, mmmm dd, yyyy",
+                "lundi 4 janvier 2027",
+            ),
+            (
+                "es-ES",
+                "[$-F800]dddd, mmmm dd, yyyy",
+                "lunes, 4 de enero de 2027",
+            ),
+            (
+                "pl-PL",
+                "[$-F800]dddd, mmmm dd, yyyy",
+                "poniedziałek, 4 stycznia 2027",
+            ),
+            ("ja-JP", "[$-F800]dddd, mmmm dd, yyyy", "2027年1月4日"),
+            ("de-DE", "[$-F400]h:mm:ss AM/PM", "18:00:00"),
+            ("en-AU", "[$-F400]h:mm:ss AM/PM", "6:00:00 PM"),
+            // Dosyada yazan sıra kalır; `/` ve ayın adı bölgenindir.
+            ("de-DE", "dd/mm/yyyy", "04.01.2027"),
+            ("sv-SE", "m/d/yy", "1-4-27"),
+            ("it-IT", "d mmmm yyyy", "4 gennaio 2027"),
+            ("hu-HU", "yyyy. mmmm", "2027. január"),
+            // Biçimin kendi dili bölgeden önce gelir.
+            ("de-DE", "[$-409]d mmmm", "4 January"),
+            ("de-DE", "[$-40E]d mmmm", "4 január"),
+        ] {
+            assert_eq!(at(region, DAY, &written(code)), text, "{region} {code}");
+        }
+        assert_eq!(general(1234.5, Locale::named("de-DE")), "1234,5");
+        assert_eq!(general(1234.5, Locale::named("en-GB")), "1234.5");
+    }
+
+    /// Aynı dilin başka ülkedeki ya da akraba dilin kendi adları; Windows'unkiler.
+    #[test]
+    fn names_belong_to_the_region_not_only_to_the_language() {
+        for (region, code, text) in [
+            ("hr-HR", "d. mmmm yyyy.", "4. siječnja 2027."),
+            ("bs-Latn-BA", "dddd, mmmm", "ponedjeljak, januar"),
+            ("sr-Latn-RS", "dddd, mmmm", "ponedeljak, januar"),
+            ("sr-Cyrl-RS", "dddd, mmmm", "понедељак, јануар"),
+            ("nb-NO", "dddd", "mandag"),
+            ("nn-NO", "dddd", "måndag"),
+            ("de-AT", "mmmm", "Jänner"),
+            ("fa-IR", "mmmm", "ژانويه"),
+            ("ar-SY", "mmmm", "كانون الثاني"),
+            ("ko-KR", "[$-F800]", "2027년 1월 4일 월요일"),
+            ("ko-KP", "[$-F800]", "2027년 1월 4일 월요일"),
+            ("zh-Hans-HK", "[$-F800]", "2027年1月4日星期一"),
+            ("lo-LA", "[$-F800]", "ວັນຈັນ ທີ 4 ມັງກອນ 2027"),
+            // Biçimde yazan dil.
+            ("tr-TR", "[$-41A]mmmm", "siječanj"),
+            ("tr-TR", "[$-81A]mmmm", "januar"),
+            ("tr-TR", "[$-C07]mmmm", "Jänner"),
+            ("tr-TR", "[$-el-GR]d mmmm", "4 Ιανουαρίου"),
+            ("tr-TR", "[$-411]mmmm", "January"),
+        ] {
+            let got = number(46_391.0, code, Locale::named(region), false).text;
+            assert_eq!(got.replace('\u{a0}', " "), text, "{region} {code}");
+        }
+    }
+
+    /// Kısa adlar bölgeninkidir. Excel sonlarındaki noktayı yalnız biçimde dil yazılıysa bırakır: Fransızca Excel
+    /// 2021 aynı belgede 15 numarayla "22-janv-19", `[$-40C]dd-mmm-yy` ile "01-sept.-19" basmıştır.
+    #[test]
+    fn short_month_names_are_those_of_the_region() {
+        const SEPTEMBER: f64 = 46_270.0;
+        const MARCH: f64 = 46_100.0;
+        for (region, v, code, text) in [
+            ("en-US", SEPTEMBER, "d-mmm", "5-Sep"),
+            ("en-GB", SEPTEMBER, "d-mmm", "5-Sep"),
+            ("en-CA", SEPTEMBER, "d-mmm", "5-Sep"),
+            ("en-NZ", SEPTEMBER, "d-mmm", "5-Sept"),
+            ("en-ZA", SEPTEMBER, "d-mmm", "5-Sept"),
+            ("en-NZ", SEPTEMBER, "[$-1409]d-mmm", "5-Sep"),
+            ("de-DE", MARCH, "mmm", "Mrz"),
+            ("de-CH", MARCH, "mmm", "Mär"),
+            ("sv-FI", MARCH, "mmm", "mars"),
+            ("es-PA", SEPTEMBER, "mmm-yy", "sep-26"),
+            ("fr-FR", SEPTEMBER, "d mmm yyyy", "5 sept 2026"),
+            ("fr-FR", SEPTEMBER, "[$-40C]dd\\-mmm\\-yy;@", "05-sept.-26"),
+            ("tr-TR", SEPTEMBER, "[$-40C]d mmm", "5 sept."),
+            ("hu-HU", SEPTEMBER, "mmm", "szept"),
+            // Noktası kısaltmanın içinde de olan ad olduğu gibi kalır.
+            ("th-TH", SEPTEMBER, "mmm", "ก.ย."),
+            // Biçimde dil yazıyorsa Excel eski Windows'un adlarını basar.
+            ("cs-CZ", MARCH, "mmm", "bře"),
+            ("tr-TR", MARCH, "[$-405]mmm", "III"),
+            ("pl-PL", MARCH, "ddd", "czw."),
+            ("tr-TR", MARCH, "[$-415]ddd", "Cz"),
+            ("nb-NO", MARCH, "ddd", "tor."),
+            ("es-ES", MARCH, "ddd d mmm", "ju. 19 mar"),
+            ("es-PA", MARCH, "ddd d mmm", "jue 19 mar"),
+            ("tr-TR", MARCH, "[$-C0A]ddd d mmm", "jue 19 mar"),
+        ] {
+            let got = number(v, code, Locale::named(region), false).text;
+            assert_eq!(got, text, "{region} {code}");
+        }
+    }
+
+    /// ECMA-376 18.8.30: Japonya, Çin, Tayvan ve Kore'nin kendi numaraları; haftanın günü (`aaa`).
+    #[test]
+    fn asian_built_in_formats_and_weekdays() {
+        const DAY: f64 = 46_391.75;
+        for (region, id, text) in [
+            ("ja-JP", 27, "R9.1.4"),
+            ("ja-JP", 58, "令和9年1月4日"),
+            ("ja-JP", 31, "2027年1月4日"),
+            ("ja-JP", 34, "2027年1月"),
+            ("ja-JP", 56, "1月4日"),
+            ("ja-JP", 33, "18時00分00秒"),
+            ("zh-CN", 57, "2027年1月"),
+            ("zh-CN", 58, "1月4日"),
+            ("zh-CN", 32, "18时00分"),
+            ("zh-CN", 55, "下午6时00分"),
+            ("zh-TW", 28, "116年1月4日"),
+            ("zh-TW", 34, "下午06時00分"),
+            ("ko-KR", 31, "2027년 01월 04일"),
+            ("ko-KR", 57, "2027年 01月 04日"),
+        ] {
+            let l = Locale::named(region);
+            let got = number(DAY, &builtin(id, l), l, false).text;
+            assert_eq!(got, text, "{region} {id}");
+        }
+        for (region, code, text) in [
+            ("ja-JP", "yyyy/m/d(aaa)", "2027/1/4(月)"),
+            ("ja-JP", "aaaa ddd", "月曜日 Mon"),
+            ("zh-CN", "aaaa", "星期一"),
+            ("en-US", "[$-411]m/d(aaa)", "1/4(月)"),
+            ("en-US", "yyyy/m/d(aaa)", "2027/1/4(Mon)"),
+            ("tr-TR", "aaaa", "Pazartesi"),
+        ] {
+            let got = number(DAY, code, Locale::named(region), false).text;
+            assert_eq!(got, text, "{region} {code}");
+        }
+        assert!(is_date("(aaa)") && !is_date("0 \"aaa\""));
+        assert_eq!(en(5.0, "0 a"), "5 a");
+    }
+
+    /// Muhasebe biçiminde eksi, bölgenin para biçimindeki yerindedir.
+    #[test]
+    fn accounting_formats_place_the_minus_like_the_region() {
+        for (region, id, text) in [
+            ("en-GB", 43, "-*1,234.50 "),
+            ("de-DE", 43, "-*1.234,50   "),
+            ("nl-NL", 43, " *-1.234,50 "),
+            ("nl-NL", 44, " €*-1.234,50 "),
+            ("en-IN", 41, " *-1,235 "),
+            ("fr-CA", 43, " *(1234,50)  "),
+            ("zh-HK", 44, " HK$*(1,234.50)"),
+        ] {
+            let l = Locale::named(region);
+            let s = number(-1234.5, &builtin(id, l), l, false);
+            let at = s.fill.map_or(0, |f| f.0);
+            let got = format!("{}*{}", &s.text[..at], &s.text[at..]);
+            assert_eq!(got.replace('\u{a0}', ""), text, "{region} {id}");
+        }
     }
 
     #[test]

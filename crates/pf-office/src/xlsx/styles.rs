@@ -1,5 +1,6 @@
 //! `styles.xml` ve tema renkleri.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use roxmltree::Node;
@@ -580,11 +581,11 @@ impl Styles {
         })
     }
 
-    pub fn code(&self, style: usize, l: Locale) -> &str {
+    pub fn code(&self, style: usize, l: Locale) -> Cow<'_, str> {
         let id = self.xfs.get(style).map_or(0, |x| x.num_fmt);
         self.formats
             .get(&id)
-            .map_or_else(|| numfmt::builtin(id, l), String::as_str)
+            .map_or_else(|| numfmt::builtin(id, l), |f| f.as_str().into())
     }
 }
 

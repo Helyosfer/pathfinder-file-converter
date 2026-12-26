@@ -4,7 +4,37 @@ All notable changes to Pathfinder File Converter will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-26
+
+Subtitles, TS videos, Excel files that follow your region, and many fixes for video. Linux `x86_64` and a Windows `x64` preview, as before.
+
+### Added
+- **Subtitles.** SRT, WebVTT and ASS/SSA files can be converted into each other and into plain text. A text with times, such as a YouTube transcript or song lyrics, becomes subtitles.
+- **Broken letters in old subtitles are repaired.** Files saved in an old encoding, as many Turkish subtitles are, get an extra button that writes the same format in UTF-8. Letters that were already saved wrongly (`þarký`, `ÅŸarkÄ±`) are put right as well.
+- **TS videos.** Downloaded films, TV recordings and the videos of older cameras (`.ts`, `.mts`, `.m2ts`), which many players and phones do not open, can be converted. With the usual H.264 picture inside they become MP4 within seconds and the picture stays exactly as it was. If a recording holds several TV channels, the one with the largest picture is taken; if an advert was put in front of a downloaded film as a separate stream, only the film is taken. The result says so in both cases.
+
+### Changed
+- **Excel files follow the region of your computer.** Excel leaves the order of dates, the decimal comma, the currency and often the paper size to the computer. Pathfinder knew only Turkey and the United States; it now writes them the way Windows does in 362 more regions, so files come out on A4 in Germany or the United Kingdom and a date reads 04.01.2027 or 04/01/2027.
+- **Charts in Word and PowerPoint files** write their numbers in the language of the document.
+- **The folder in the empty window** stays purple on every tab. Only the sheets in it take the colour of the file type.
+
+### Fixed
+- **The date and place of a recording no longer hide in the picture.** The cameras behind `.mts` videos write the recording date, the model and sometimes the GPS position into the picture stream itself; some dashcams do the same with driving data. All of it stayed there when the picture was copied without compressing it again. Pathfinder now removes them from H.264 and HEVC videos, unless *Keep location and device info* is on.
+- **Videos no longer name your hardware.** When a video was encoded on an AMD or Intel graphics card, the encoder wrote the model of the card or processor, the driver and, on Linux, the version of the kernel into the file. This affected all earlier versions.
+- **Dates in some Japanese, Chinese and Korean Excel files** were printed as plain numbers such as 46763, or with the letters `aaa` instead of the day of the week.
+- **No more needless font warnings.** A Word document could be reported as using a missing font that only its empty lines had.
+- **A video without sound no longer offers MP3 first.** Sound formats now come last for such a video; before, the first button could only end with an error.
+- **No more comb-like stripes** around moving things when a TV recording or the video of an older camera has to be encoded again.
+- **A converted video could lack its picture or its sound** without a word. It happened with a few recordings that do not mark where playback can start.
+- **A GIF made from a paused recording stays within 30 seconds.** If a screen recording had stood still for minutes, the GIF was minutes long, and a damaged recording could fill the memory of the whole computer.
+- **The memory limit now covers videos on Linux too**, except for those encoded on the graphics card.
+- **Videos larger than 256 MB are written to the disk once.** They used to be written twice when the result was MP4 or MOV, which took longer and could stop the work at the very end on a slow disk.
+- **One damaged piece of sound no longer makes the picture be encoded again.** Only the sound is.
+- **Sound that starts later than the picture stays in step in AVI.** It used to start at once.
+- **A graphics card that never answers no longer stops the work.** After 45 seconds it goes on with the processor (on Linux with Cisco's component, as before). The drivers of AMD cards on Linux could hang on some 60 fps videos (720p, for example); Pathfinder now avoids most of the cases that were found, and the time limit covers the rest.
+- **The result says when the sound could not be read,** when surround sound was reduced to fewer channels, and when the title, artist and other song details were not written.
+- **Song details survive the way from OGG to M4A** when *Keep location and device info* is on. They were lost without a word.
+- **Detailed photos stay sharp when they are shrunk to a small size.** A photo full of coloured edges, such as leaves against the sky, could end up as small as 480 × 320. Pathfinder now compares the possible results at screen size and keeps the one that looks closest to the original.
 
 ## [0.2.0] - 2026-12-25
 

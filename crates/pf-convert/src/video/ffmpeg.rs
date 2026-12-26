@@ -112,6 +112,8 @@ pub(crate) struct Reporter<'a> {
     ctl: &'a Control<'a>,
     /// Son bildirilen değer (`f32` bitleri).
     last: AtomicU32,
+    /// Ekran kartıyla kodlanan iş ([`Reporter::on_card`]).
+    card: Option<Duration>,
 }
 
 impl<'a> Reporter<'a> {
@@ -119,7 +121,15 @@ impl<'a> Reporter<'a> {
         Reporter {
             ctl,
             last: AtomicU32::new(start.to_bits()),
+            card: None,
         }
+    }
+
+    /// Bu bildiriciyle çalışan ffmpeg ekran kartını kullanır: ilk kareyi `limit` içinde yazmazsa durdurulur ve `Encode`
+    /// döner. İşçinin bellek sınırı ona geçmez; kart sürücüleri çok yer ayırıp az kullanır.
+    pub(crate) fn on_card(mut self, limit: Duration) -> Self {
+        self.card = Some(limit);
+        self
     }
 
     /// İptal bayrağı ve ilerleme (`probe` gibi bildirmeyen çağrılar için).
@@ -160,7 +170,7 @@ pub(crate) fn run(bin: &Path, job: Job<'_>, rep: &Reporter<'_>) -> Result<Done, 
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let keep = pass_h264(&mut cmd, job.h264);
-    die_with_parent(&mut cmd, keep);
+    die_with_parent(&mut cmd, keep, rep.card.is_some());
     let child = cmd.spawn().map_err(|_| ConvertError::MissingComponent)?;
     #[cfg(windows)]
     let _tree = crate::win::Job::adopt(&child);
@@ -210,6 +220,7 @@ pub(crate) fn run(bin: &Path, job: Job<'_>, rep: &Reporter<'_>) -> Result<Done, 
 
     let (lo, hi) = job.range;
     let mut last_block = Block::default();
+    let started = std::time::Instant::now();
     loop {
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(Event::Block(b)) => {
@@ -231,6 +242,12 @@ pub(crate) fn run(bin: &Path, job: Job<'_>, rep: &Reporter<'_>) -> Result<Done, 
         }
         if ctl.cancel.load(Ordering::Relaxed) {
             break;
+        }
+        let late = rep.card.is_some_and(|l| started.elapsed() > l);
+        if late && last_block.frame.unwrap_or(0) == 0 {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(ConvertError::Encode);
         }
     }
     if ctl.cancel.load(Ordering::Relaxed) {
@@ -274,7 +291,7 @@ pub(crate) fn probe(
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     let keep = pass_h264(&mut cmd, None);
-    die_with_parent(&mut cmd, keep);
+    die_with_parent(&mut cmd, keep, false);
     let child = cmd.spawn().map_err(|_| ConvertError::MissingComponent)?;
     #[cfg(windows)]
     let _tree = crate::win::Job::adopt(&child);
@@ -351,6 +368,8 @@ pub(crate) fn classify(stderr: &str) -> ConvertError {
         ConvertError::NoSpace
     } else if s.contains("read-only file system") || s.contains("permission denied") {
         ConvertError::ReadOnly
+    } else if s.contains("cannot allocate memory") {
+        ConvertError::Memory
     } else if s.contains("dll mfplat.dll failed")
         || s.contains("could not find any mft")
         || s.contains("could not create mft")
@@ -416,9 +435,9 @@ fn pass_h264(cmd: &mut Command, _h264: Option<&H264Codec>) -> Option<i32> {
     None
 }
 
-/// `keep`: alt süreçte açık kalacak (CLOEXEC'i kaldırılacak) tek tanıtıcı.
+/// `keep`: alt süreçte açık kalacak (CLOEXEC'i kaldırılacak) tek tanıtıcı. `card`: ekran kartı kullanılacak.
 #[cfg(target_os = "linux")]
-fn die_with_parent(cmd: &mut Command, keep: Option<i32>) {
+fn die_with_parent(cmd: &mut Command, keep: Option<i32>, card: bool) {
     use std::os::unix::process::CommandExt;
     let parent = rustix::process::getpid();
     // SAFETY: `fork` ile `exec` arasında yalnızca sinyal-güvenli sistem çağrıları yapılır
@@ -426,10 +445,12 @@ fn die_with_parent(cmd: &mut Command, keep: Option<i32>) {
     unsafe {
         cmd.pre_exec(move || {
             rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL))?;
-            // İşçinin bellek sınırı burada kalkar.
-            let mut data = rustix::process::getrlimit(rustix::process::Resource::Data);
-            data.current = data.maximum;
-            rustix::process::setrlimit(rustix::process::Resource::Data, data)?;
+            // İşçinin bellek sınırı ekran kartı kullanan çağrıda kalkar.
+            if card {
+                let mut data = rustix::process::getrlimit(rustix::process::Resource::Data);
+                data.current = data.maximum;
+                rustix::process::setrlimit(rustix::process::Resource::Data, data)?;
+            }
             // Üst süreç prctl'den önce ölmüşse sinyal hiç gelmez: hemen çık.
             if rustix::process::getppid() != Some(parent) {
                 return Err(std::io::Error::from_raw_os_error(3)); // ESRCH
@@ -449,12 +470,12 @@ fn die_with_parent(cmd: &mut Command, keep: Option<i32>) {
 /// Windows'ta ölüm bağı iş nesnesidir (`win::Job`): başlatan süreç çökse de tanıtıcısı kapanır ve
 /// ffmpeg biter. Burada yalnızca konsol penceresi açılması önlenir.
 #[cfg(windows)]
-fn die_with_parent(cmd: &mut Command, _keep: Option<i32>) {
+fn die_with_parent(cmd: &mut Command, _keep: Option<i32>, _card: bool) {
     crate::win::no_window(cmd);
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-fn die_with_parent(_cmd: &mut Command, _keep: Option<i32>) {}
+fn die_with_parent(_cmd: &mut Command, _keep: Option<i32>, _card: bool) {}
 
 /// `OsStr` argüman listesi kurmak için kısaltma.
 pub(crate) fn args<I, S>(it: I) -> Vec<OsString>
@@ -475,6 +496,7 @@ pub fn thumbnail(path: &Path) -> Option<Vec<u8>> {
         Mp4 | Mov | Avif | Heic => "mov",
         Mkv | Webm => "matroska",
         Avi => "avi",
+        Ts => "mpegts",
         Gif => "gif",
         Png => "png_pipe",
         Jpeg => "jpeg_pipe",
@@ -523,7 +545,7 @@ pub fn thumbnail(path: &Path) -> Option<Vec<u8>> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let keep = pass_h264(&mut cmd, None);
-    die_with_parent(&mut cmd, keep);
+    die_with_parent(&mut cmd, keep, false);
     let child = cmd.spawn().ok()?;
     #[cfg(windows)]
     let _tree = crate::win::Job::adopt(&child);
@@ -565,6 +587,10 @@ mod tests {
         assert_eq!(
             classify("[out#0] Error opening output: No space left on device"),
             ConvertError::NoSpace
+        );
+        assert_eq!(
+            classify("Error while filtering: Cannot allocate memory").code(),
+            "memory"
         );
         assert_eq!(
             classify("Unknown encoder 'libopenh264'"),

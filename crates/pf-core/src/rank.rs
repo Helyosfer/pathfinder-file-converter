@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::format::Format;
+use crate::format::{Format, Kind};
 use crate::matrix::targets;
 
 /// Büyük düğme olarak gösterilen öneri sayısı; kalanlar "Diğer" menüsüne gider.
@@ -37,6 +37,16 @@ pub fn rank(from: Format, usage: impl Fn(Format, Format) -> f64) -> Vec<Suggesti
         .collect()
 }
 
+/// Sesi olmayan videonun önerileri: ses biçimleri sona iner. Silinmezler; birlikte çevrilen
+/// dosyalardan biri sessizse öbürleri için yine seçilebilsin.
+pub fn silent(mut s: Vec<Suggestion>) -> Vec<Suggestion> {
+    s.sort_by_key(|s| s.format.kind() == Kind::Audio);
+    for (i, s) in s.iter_mut().enumerate() {
+        s.top = i < TOP_COUNT;
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,6 +63,19 @@ mod tests {
         assert_eq!(s.iter().filter(|s| s.top).count(), TOP_COUNT);
         assert!(s[0].top && s[2].top && !s[3].top);
         assert_eq!(s[0].label, "JPG");
+    }
+
+    #[test]
+    fn a_silent_video_is_not_offered_sound_first() {
+        // En çok MP3 seçen kullanıcıda da: sessiz videodan ses çıkmaz.
+        let s = rank(Mp4, |_, t| if t == Mp3 { 9.0 } else { 0.0 });
+        assert_eq!(s[0].format, Mp3);
+        let q = silent(s.clone());
+        assert_eq!(formats(&q)[..5], [Gif, Webm, Mov, Mkv, Avi]);
+        // Ses biçimleri listenin sonunda, kendi sıralarıyla kalır.
+        assert_eq!(formats(&q)[5..], [Mp3, M4a, Wav, Flac, Ogg]);
+        assert_eq!(q.iter().filter(|s| s.top).count(), TOP_COUNT);
+        assert!(q[..TOP_COUNT].iter().all(|s| s.top));
     }
 
     #[test]

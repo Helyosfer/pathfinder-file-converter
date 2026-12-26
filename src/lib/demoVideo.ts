@@ -50,7 +50,7 @@ export interface PlanOptions {
   noH264?: boolean;
 }
 
-const VIDEO_EXT = ['mp4', 'mov', 'mkv', 'webm', 'avi'];
+const VIDEO_EXT = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'ts', 'mts', 'm2ts'];
 
 /** Önizleme dosyalarının süreleri (sn); listede olmayanlar 45 sn sayılır. */
 const SECONDS: Record<string, number> = {

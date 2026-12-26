@@ -76,6 +76,7 @@ Ortak: `V = -f lavfi -i testsrc2=s=160x120:r=25:d=2`, `A = -f lavfi -i sine=f=44
 |---|---|---|
 | `clip.mp4` | H.264 + AAC, 160×120, 25 kare/sn, 2 sn | `V A X264 -c:a aac -b:a 48k` |
 | `clip.mkv` | H.264 + AAC (MP4'e akış kopyası denemesi) | `V A X264 -c:a aac -b:a 48k` |
+| `clip.ts` | `clip.mp4`, MPEG-TS kabında | `-i clip.mp4 -map 0 -c copy -f mpegts` |
 | `clip.mov` | H.264 + PCM 16 bit, 22,05 kHz tek kanal (kamera MOV'u gibi) | `V -f lavfi -i sine=f=440:sample_rate=22050:duration=2 X264 -c:a pcm_s16le` |
 | `clip.webm` | VP9 + Opus 48 kHz | `V (sine 48 kHz) -ac 2 -c:v libvpx-vp9 -b:v 0 -crf 45 -deadline good -cpu-used 4 -c:a libopus -b:a 32k` |
 | `clip.avi` | MPEG-4 Part 2 (Xvid etiketi) + MP3 | `V A -c:v mpeg4 -vtag XVID -q:v 8 -c:a libmp3lame -b:a 64k` |

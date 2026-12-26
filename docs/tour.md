@@ -58,31 +58,37 @@ Choose a limit under **Compress** or type your own in MB. This works for images,
 
 ![The Compress menu: buttons for 1, 2 and 5 MB and a field for another size](screenshots/size-en.png)
 
-## 10. Choose a look
+## 10. Convert subtitles
+
+Subtitle files can be turned into each other and into plain text. A text with times, such as a YouTube transcript, can be turned into subtitles as well. For an old file whose letters look broken there is a button in its own format, for example **SRT (UTF-8)**; it writes the same subtitles again with the right letters.
+
+![An old film subtitle with its SRT (UTF-8) button; the video transcript and the ASS file have become SRT](screenshots/subtitles-en.png)
+
+## 11. Choose a look
 
 **Settings → Appearance** has three looks: **Folders**, **Dial** and **Plain**. The change applies at once.
 
 ![The same window in three looks](screenshots/looks-en.png)
 
-## 11. Language, tabs and save location
+## 12. Language, tabs and save location
 
 In the same panel you can change the language, hide the category tabs, and choose whether files are saved next to the original or always in one folder. **Show thumbnails** is off at first; turn it on to get previews of photos and videos.
 
 ![Settings: language, appearance, tabs, thumbnails and save location](screenshots/settings-en.png)
 
-## 12. Performance and privacy
+## 13. Performance and privacy
 
 The performance level sets how many jobs run at the same time. A suitable graphics card can be used for video encoding. **Advanced mode** lets you set the number of parallel jobs yourself, and how long compression may search. **Keep location and device info** is off at first.
 
 ![Settings: performance, graphics card and advanced mode](screenshots/advanced-en.png)
 
-## 13. Save a routine
+## 14. Save a routine
 
 With **Add profile** you pick a target format for each file type, an optional size limit and a save location. Choose the profile at the top of the window and apply it with one click.
 
 ![Two profiles: For my phone and Archive](screenshots/profiles-en.png)
 
-## 14. Version and support
+## 15. Version and support
 
 **About & support** shows the version and the licenses. Links open in your browser only when you click them. Leave personal files and file paths out of bug reports.
 

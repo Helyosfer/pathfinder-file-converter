@@ -29,7 +29,7 @@ export interface RowActions {
 }
 
 /** Dosyanın kendisinden gelen, yeniden denemekle değişmeyecek hatalar: "Tekrar dene" gösterilmez. */
-const FINAL_ERRORS = new Set(['hdr', 'noVideo', 'noAudio', 'highBitDepth', 'encrypted', 'cover', 'changed', 'manyPages', 'animated']);
+const FINAL_ERRORS = new Set(['hdr', 'noVideo', 'noAudio', 'highBitDepth', 'encrypted', 'cover', 'changed', 'manyPages', 'animated', 'noTimes', 'noSubtitles']);
 
 interface RowProps {
   item: Item;

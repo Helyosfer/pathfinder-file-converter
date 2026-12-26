@@ -13,6 +13,8 @@
 //!   Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 39 kb/s (default)
 //! ```
 
+use pf_core::Recording;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Video,
@@ -25,6 +27,8 @@ pub(crate) enum Kind {
 pub(crate) struct Stream {
     /// Kaynaktaki akış sırası (`-map 0:<index>`).
     pub index: usize,
+    /// Kaptaki numarası (`[0x1e1]`); MPEG-TS'de paketlerin taşıdığı akış numarası.
+    pub id: Option<u16>,
     pub kind: Kind,
     /// ffmpeg'in kodlayıcı adı (`h264`, `aac`, `pcm_s16le` …); bilinmiyorsa `none`.
     pub codec: String,
@@ -37,6 +41,7 @@ pub(crate) struct Stream {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub fps: Option<f64>,
+    /// Kanal sayısı; sesin hiçbir paketi çözülemediyse ya da türü bilinmiyorsa 0.
     pub channels: Option<u32>,
     /// Örnek biçimi (`s16`, `s32`, `fltp` …).
     pub sample_fmt: Option<String>,
@@ -45,6 +50,10 @@ pub(crate) struct Stream {
     /// Dolby Vision: akışın yapılandırma kaydı ya da çift katmanlı Dolby Vision grubundaki
     /// video (kaydı olmayabilir).
     pub dovi: Option<Dovi>,
+    /// Kareler iki alandan örülü olabilir (TV yayını, eski kamera): satırlar farklı anlara aittir.
+    pub interlaced: bool,
+    /// Kaydın başından kaç saniye sonra başladığı.
+    pub start: f64,
 }
 
 /// Piksel biçiminin yanındaki renk bilgisi: `yuv420p10le(tv, bt2020nc/bt2020/smpte2084)`.
@@ -72,19 +81,44 @@ pub(crate) struct Probe {
     /// Saniye; bilinmiyorsa `None`.
     pub duration: Option<f64>,
     pub streams: Vec<Stream>,
+    /// Dosyanın genel etiketlerinde şarkı bilgisi (ad, sanatçı, albüm …) var. Akış etiketlerine
+    /// bakılmaz (filmde ses izinin adıdır); yalnız OGG etiketlerini akışında tutar.
+    pub song: bool,
     /// Bölüm sayısı ve başlığı olmayanların sayısı.
     pub chapters: usize,
     pub untitled_chapters: usize,
+    /// Kayıtta görüntüsü ya da sesi olan başka yayınlar da var; akışları `streams`te yoktur.
+    pub other_channels: bool,
+    /// Kaydın içinde başka akışlarla yazılmış bölümler (reklam) da var; akışları `streams`te yoktur.
+    pub other_parts: bool,
+    /// Kaynakta çözülemeyen ses de var; `streams`te yoktur.
+    pub unreadable_sounds: bool,
+}
+
+impl Stream {
+    fn unreadable(&self) -> bool {
+        self.channels == Some(0)
+    }
+
+    fn seen_or_heard(&self) -> bool {
+        self.width.is_some() || self.kind == Kind::Audio && !self.unreadable()
+    }
+
+    fn area(&self) -> u64 {
+        let size = self.width.zip(self.height);
+        size.map_or(0, |(w, h)| u64::from(w) * u64::from(h))
+    }
 }
 
 impl Probe {
-    /// Asıl video akışı: kapak resmi olmayan, varsa "default" işaretli ilk video.
+    /// Asıl video akışı: kapak resmi olmayan, varsa "default" işaretli ilk video. Boyutu bilinmeyen
+    /// (yayında adı geçip kayda girmeyen) ancak başkası yoksa seçilir.
     pub fn video(&self) -> Option<&Stream> {
-        pick(
-            self.streams
-                .iter()
-                .filter(|s| s.kind == Kind::Video && !s.attached_pic),
-        )
+        let pictures = self
+            .streams
+            .iter()
+            .filter(|s| s.kind == Kind::Video && !s.attached_pic);
+        pick(pictures.clone().filter(|s| s.width.is_some())).or_else(|| pick(pictures))
     }
 
     /// Asıl ses akışı: varsa "default" işaretli ilk ses.
@@ -110,11 +144,22 @@ fn pick<'a>(mut it: impl Iterator<Item = &'a Stream> + Clone) -> Option<&'a Stre
     it.clone().find(|s| s.default).or_else(|| it.next())
 }
 
-/// `ffmpeg -i` dökümünü okur. Yalnızca ilk girişin (`Input #0`) satırlarına bakılır.
-/// Hiç akış bulunamazsa `None`.
+/// Dökümde bu numaralı akış var mı.
+pub(crate) fn lists(stderr: &str, id: u16) -> bool {
+    stderr.contains(&format!("[0x{id:x}]"))
+}
+
+#[cfg(test)]
 pub(crate) fn parse(stderr: &str) -> Option<Probe> {
+    parse_recording(stderr, &Recording::default())
+}
+
+/// `ffmpeg -i` dökümünü okur. Yalnızca ilk girişin (`Input #0`) satırlarına bakılır.
+/// Hiç akış bulunamazsa (çözülemeyen ses de yoksa) `None`. `survey`: yayın kaydının her yerinden alınan örnekler (öteki dosyalarda boş).
+pub(crate) fn parse_recording(stderr: &str, survey: &Recording) -> Option<Probe> {
     let mut probe = Probe::default();
     let mut in_input = false;
+    let (mut ogg, mut in_tags) = (false, false);
     // Son akış satırı: akışın dizideki yeri ve girintisi. Daha derin satırlar ona aittir.
     let mut current: Option<(usize, usize)> = None;
     // ffmpeg 9 "Stream group" bölümünün içinde miyiz; içindeki akışlar Dolby Vision
@@ -123,12 +168,16 @@ pub(crate) fn parse(stderr: &str) -> Option<Probe> {
     // "Chapters:" bölümünün içinde miyiz; son bölümün başlığı görüldü mü.
     let mut in_chapters = false;
     let mut titled = true;
+    // MPEG-TS'deki yayınların akışları; sonuncusunun içinde miyiz.
+    let mut programs: Vec<Vec<usize>> = Vec::new();
+    let mut in_program = false;
     for line in stderr.lines() {
         if let Some(rest) = line.strip_prefix("Input #") {
             if in_input || !rest.starts_with("0,") {
                 break;
             }
             in_input = true;
+            ogg = rest.starts_with("0, ogg,");
             continue;
         }
         if !in_input {
@@ -149,13 +198,27 @@ pub(crate) fn parse(stderr: &str) -> Option<Probe> {
             current = None;
             group = None;
             in_chapters = body == "Chapters:";
+            in_tags = body == "Metadata:";
             if let Some(d) = body.strip_prefix("Duration: ") {
                 probe.duration = parse_duration(d);
             } else if let Some(g) = body.strip_prefix("Stream group #0:") {
                 group = Some(g.contains(": Dolby Vision:"));
+            } else if body.starts_with("Program ") {
+                programs.push(Vec::new());
+                in_program = true;
+            } else if body == "No Program" {
+                in_program = false;
             } else if let Some(s) = body.strip_prefix("Stream #0:") {
                 current = add_stream(&mut probe, s, false).map(|i| (i, depth));
+                let index = s.split(|c: char| !c.is_ascii_digit()).next();
+                if let (true, Some(p), Some(Ok(i))) =
+                    (in_program, programs.last_mut(), index.map(str::parse))
+                {
+                    p.push(i);
+                }
             }
+        } else if (in_tags || ogg && !in_chapters) && song_detail(body) {
+            probe.song = true;
         } else if in_chapters {
             if depth == 4 && body.starts_with("Chapter #") {
                 probe.chapters += 1;
@@ -183,7 +246,85 @@ pub(crate) fn parse(stderr: &str) -> Option<Probe> {
     }
     // Gruplar önce basılır: akışlar kaynaktaki sıraya dizilir ("ilk video" doğru seçilsin).
     probe.streams.sort_by_key(|s| s.index);
-    (!probe.streams.is_empty()).then_some(probe)
+    main_part(&mut probe, &programs, survey);
+    let all = probe.streams.len();
+    probe.streams.retain(|s| !s.unreadable());
+    probe.unreadable_sounds = probe.streams.len() < all;
+    let first = probe
+        .streams
+        .iter()
+        .map(|s| s.start)
+        .fold(f64::MAX, f64::min);
+    probe.streams.iter_mut().for_each(|s| s.start -= first);
+    (!probe.streams.is_empty() || probe.unreadable_sounds).then_some(probe)
+}
+
+/// Yayın kaydında birden çok görüntü olabilir. Aynı anda sürenlerden (bir uydu kanalının yayınları) en büyüğü, art arda
+/// gelenlerden (reklam ve film) en uzunu kalır; onunla birlikte sürmeyen akışlar atılır.
+fn main_part(probe: &mut Probe, programs: &[Vec<usize>], survey: &Recording) {
+    if programs.is_empty() {
+        return;
+    }
+    let along = |a: &Stream, b: &Stream| match (a.id, b.id) {
+        (Some(a), Some(b)) => survey.along(a, b),
+        _ => true,
+    };
+    let packets = |s: &Stream| s.id.map_or(0, |id| survey.packets(id));
+    let better = |a: &Stream, b: &Stream| match along(a, b) {
+        true => a.area() > b.area(),
+        false => packets(a) > packets(b),
+    };
+    // LCEVC asıl görüntünün üstüne konan katmandır, tek başına görüntü değildir.
+    let whole = |s: &&Stream| s.width.is_some() && s.codec != "lcevc";
+    let pictures = probe.streams.iter().filter(whole);
+    let sounds = probe.audios().filter(|s| !s.unreadable());
+    let main = best(pictures, better).or_else(|| best(sounds, better));
+    let Some(main) = main else { return };
+    // Bir akış birden çok yayının listesinde olabilir; hiçbirinde yoksa ayrı tutulmaz.
+    let listed = |s: &Stream| programs.iter().any(|p| p.contains(&s.index));
+    let own = |p: &Vec<usize>, s: &Stream| p.contains(&s.index) && p.contains(&main.index);
+    let foreign = |s: &Stream| listed(s) && !programs.iter().any(|p| own(p, s));
+    let mut kept = Vec::new();
+    for s in std::mem::take(&mut probe.streams) {
+        let (foreign, apart) = (foreign(&s), !along(&s, &main));
+        probe.other_parts |= apart && s.seen_or_heard();
+        probe.other_channels |= foreign && !apart && s.seen_or_heard();
+        // Aynı yayının ikinci görüntüsü (Blu-ray'deki küçük pencere, Dolby Vision katmanı) kullanılmaz.
+        let second = s.width.is_some() && s.index != main.index;
+        if !foreign && !apart && !second {
+            kept.push(s);
+        }
+    }
+    probe.streams = kept;
+}
+
+/// Hiçbirinin geçemediği akış; eşitlikte ilki.
+fn best<'a>(
+    mut all: impl Iterator<Item = &'a Stream>,
+    better: impl Fn(&Stream, &Stream) -> bool,
+) -> Option<Stream> {
+    let first = all.next()?;
+    let last = all.fold(first, |best, s| if better(s, best) { s } else { best });
+    Some(last.clone())
+}
+
+/// `title           : Şarkı` gibi, şarkıyı tanıtan dolu bir etiket satırı mı.
+fn song_detail(line: &str) -> bool {
+    let Some((key, value)) = line.split_once(':') else {
+        return false;
+    };
+    let key = key.trim().to_ascii_lowercase();
+    let known = [
+        "title",
+        "artist",
+        "album",
+        "album_artist",
+        "genre",
+        "composer",
+        "track",
+        "disc",
+    ];
+    known.contains(&key.as_str()) && !value.trim().is_empty()
 }
 
 /// Akış satırını ekler (aynı akış ikinci kez basılmışsa eklemez); dizideki yerini döner.
@@ -215,11 +356,14 @@ fn parse_stream(s: &str) -> Option<Stream> {
     let digits = s.bytes().take_while(u8::is_ascii_digit).count();
     let index: usize = s[..digits].parse().ok()?;
     let mut rest = &s[digits..];
-    let mut language = None;
+    let (mut language, mut id) = (None, None);
     // `[0x1]` kimliği ve `(und)` dili.
     loop {
         rest = if let Some(r) = rest.strip_prefix('[') {
-            &r[r.find(']')? + 1..]
+            let end = r.find(']')?;
+            let hex = r[..end].strip_prefix("0x");
+            id = hex.and_then(|h| u16::from_str_radix(h, 16).ok());
+            &r[end + 1..]
         } else if let Some(r) = rest.strip_prefix('(') {
             let end = r.find(')')?;
             let lang = &r[..end];
@@ -238,6 +382,9 @@ fn parse_stream(s: &str) -> Option<Stream> {
         (Kind::Audio, d)
     } else if let Some(d) = rest.strip_prefix("Subtitle: ") {
         (Kind::Subtitle, d)
+    } else if rest.contains("(DRA1 ") {
+        // Çin yayınının sesi: ffmpeg çözemez, veri akışı diye yazar.
+        (Kind::Audio, rest)
     } else {
         (Kind::Other, rest)
     };
@@ -248,8 +395,12 @@ fn parse_stream(s: &str) -> Option<Stream> {
         .filter(|c| !c.is_empty())
         .unwrap_or("none")
         .to_string();
+    // `90k tbn, start 1.480000 (default)`
+    let start = fields.iter().find_map(|f| f.strip_prefix("start "));
+    let start = start.and_then(|f| f.split(' ').next()?.parse().ok());
     let mut st = Stream {
         index,
+        id,
         kind,
         codec,
         attached_pic: desc.contains("(attached pic)"),
@@ -262,12 +413,16 @@ fn parse_stream(s: &str) -> Option<Stream> {
         sample_fmt: None,
         color: Color::default(),
         dovi: None,
+        interlaced: false,
+        start: start.unwrap_or(0.0),
     };
     match kind {
         Kind::Video => {
             // İkinci alan piksel biçimi ve renk bilgisi: `yuv420p10le(tv, bt2020nc/bt2020/smpte2084)`.
             if let Some(pix) = fields.get(1) {
                 st.color = parse_color(pix);
+                // `top first`, `bottom coded first (swapped)` …; öbür kareler `progressive`.
+                st.interlaced = pix.contains(" first");
             }
             for f in fields.iter().skip(1) {
                 let first = f.split(' ').next().unwrap_or("");
@@ -297,6 +452,11 @@ fn parse_stream(s: &str) -> Option<Stream> {
             }
             if let Some(layout) = it.next() {
                 st.channels = channels(layout);
+            }
+            // Çözülemeyen sesin hızı yazılmaz: `mp3 (mp3float), 0 channels, fltp`, `aac (SSR), 7.1, fltp`. ffmpeg'in
+            // tanımadığı türün adı `none`dır.
+            if st.codec == "none" || !fields.iter().any(|f| f.ends_with(" Hz")) {
+                st.channels = Some(0);
             }
             if let Some(fmt) = it.next() {
                 let fmt = fmt.split(' ').next().unwrap_or("");
@@ -538,6 +698,29 @@ At least one output file must be specified
     }
 
     #[test]
+    fn song_details_are_the_files_own() {
+        let song = |head: &str, tags: &str| {
+            let t =
+                format!("Input #0, {head}, from 'a':\n{tags}  Duration: 00:00:02.01, start: 0.0\n");
+            let film = "  Stream #0:0: Audio: vorbis, 48000 Hz, stereo, fltp\n    Metadata:\n      title           : Yönetmen yorumu\n  Chapters:\n    Chapter #0:0: start 0.0, end 1.0\n      Metadata:\n        title           : Giriş\n";
+            parse(&(t + film)).unwrap().song
+        };
+        // Filmdeki ses izinin ve bölümün adı şarkı adı değildir; OGG'de şarkının adı izdedir.
+        assert!(!song("matroska,webm", ""));
+        assert!(song("ogg", ""));
+        let tags = |line: &str| format!("  Metadata:\n    {line}\n");
+        assert!(song("mp3", &tags("title           : Şarkı")));
+        assert!(song("flac", &tags("ARTIST          : Biri")));
+        for other in [
+            "encoder         : Lavf63",
+            "creation_time   : 2026",
+            "title           : ",
+        ] {
+            assert!(!song("mp3", &tags(other)), "{other}");
+        }
+    }
+
+    #[test]
     fn layouts() {
         assert_eq!(channels("mono"), Some(1));
         assert_eq!(channels("7.1(wide)"), Some(8));
@@ -619,6 +802,145 @@ At least one output file must be specified
         let p = parse(s).unwrap();
         assert_eq!(p.streams.len(), 1);
         assert_eq!(p.video().unwrap().width, Some(64));
+    }
+
+    /// Bir uydu kanalının tamamı kaydedilince dosyada birden çok yayın olur (ORF ve 3sat kaydından). Akışlar kaynaktaki
+    /// sıraya göre numaralıdır, döküm yayınlara göre basılır.
+    const CHANNELS: &str = "\
+Input #0, mpegts, from 'file:/a/kayit.ts':
+  Duration: 00:00:01.96, start: 19869.888811, bitrate: 34274 kb/s
+  Program 1 
+    Metadata:
+      service_name    : ORF eins
+  Stream #0:4[0x7d1]: Video: mpeg2video (Main) ([2][0][0][0] / 0x0002), yuv420p(tv, top first), 720x576 [SAR 64:45 DAR 16:9], 5000 kb/s, 25 fps, 25 tbr, 90k tbn, start 61575.953122
+  Stream #0:5[0x7da](ger): Audio: mp2 ([4][0][0][0] / 0x0004), 48000 Hz, stereo, s16p, 160 kb/s, start 61575.715644 (clean effects)
+  Program 2 
+    Metadata:
+      service_name    : ORF 2 Wien
+  Stream #0:0[0x8fd]: Video: mpeg2video (Main) ([2][0][0][0] / 0x0002), yuv420p(tv, top first), 720x576 [SAR 16:15 DAR 4:3], 5000 kb/s, 25 fps, 25 tbr, 90k tbn, start 58469.590689
+    Side data:
+      CPB properties: bitrate max/min/avg: 5000000/0/0 buffer size: 1835008 vbv_delay: N/A
+  Stream #0:1[0x906](ger): Audio: mp2 ([4][0][0][0] / 0x0004), 48000 Hz, stereo, s16p, 160 kb/s, start 58469.418956 (clean effects)
+  Stream #0:2[0x9c5](ger,ger): Subtitle: dvb_teletext ([6][0][0][0] / 0x0006), start 58469.352689
+  No Program
+  Stream #0:3[0x12]: Data: epg, start 31814.206489
+At least one output file must be specified
+";
+
+    #[test]
+    fn a_recording_of_many_channels_gives_one_of_them() {
+        let index = |p: &Probe| p.streams.iter().map(|s| s.index).collect::<Vec<_>>();
+        let p = parse(CHANNELS).unwrap();
+        assert_eq!((index(&p), p.other_channels), (vec![0, 1, 2, 3], true));
+        // Alıcı çoğu zaman öteki yayınların yalnız adını yazar: tek yayınlı kayıtta söylenecek bir şey yok.
+        let named = CHANNELS
+            .replace("  Stream #0:4", "  Strm #0:4")
+            .replace("  Stream #0:5", "  Strm #0:5");
+        let p = parse(&named).unwrap();
+        assert_eq!((index(&p), p.other_channels), (vec![0, 1, 2, 3], false));
+        // Görüntüsü hiç gelmeyen yayın seçilmez.
+        let empty = CHANNELS.replace(
+            "yuv420p(tv, top first), 720x576 [SAR 16:15 DAR 4:3], 5000 kb/s, 25 fps",
+            "none(tv)",
+        );
+        assert_eq!(index(&parse(&empty).unwrap()), [3, 4, 5]);
+        // Asıl yayının yanındaki küçük görüntü telefonlar içindir (Japonya, Brezilya).
+        let phone = CHANNELS.replace("720x576 [SAR 16:15 DAR 4:3]", "320x180 [SAR 1:1 DAR 16:9]");
+        assert_eq!(index(&parse(&phone).unwrap()), [3, 4, 5]);
+        // Yayın listesi olmayan kaynakta her akış kalır.
+        assert_eq!(parse(MP4).unwrap().streams.len(), 4);
+        // Aynı yayının ikinci görüntüsü başka kanal değildir; LCEVC katmanı da asıl görüntü değildir.
+        for (codec, size, main) in [
+            ("vc1 (Advanced)", "720x480", 0),
+            ("lcevc", "1440x1152", 0),
+            ("hevc", "1920x1080", 7),
+        ] {
+            let line = format!("  Stream #0:7[0xa00]: Video: {codec}, yuv420p, {size}, 25 fps\n");
+            let one = CHANNELS
+                .replace("  Program 1 \n", "  Program 1 \n  Metadata:\n")
+                .replace("  Stream #0:4", "  Strm #0:4")
+                .replace("  Stream #0:5", "  Strm #0:5");
+            let p =
+                parse(&one.replace("  No Program\n", &format!("{line}  No Program\n"))).unwrap();
+            assert_eq!(
+                (p.video().unwrap().index, p.other_channels),
+                (main, false),
+                "{codec}"
+            );
+        }
+        // Aynı akışlar iki yayının da listesinde olabilir, altyazı yalnız birinde.
+        let twice = CHANNELS.replace("  No Program\n", "  Program 3 \n  Stream #0:0[0x8fd]: Video: mpeg2video (Main), yuv420p(tv), 720x576, 25 fps\n  Stream #0:6[0x9d0](ger): Subtitle: dvb_subtitle\n  No Program\n");
+        assert_eq!(index(&parse(&twice).unwrap()), [0, 1, 2, 3, 6]);
+    }
+
+    /// Hızı yazılmayan sesin hiçbir paketi çözülememiştir: listede adı geçip kayda hiç girmemiş, bozuk ya da ffmpeg'in
+    /// bilmediği türde. Kalsa bütün işi düşürürdü.
+    #[test]
+    fn sound_that_could_not_be_read_is_left_out() {
+        let film = "Input #0, mpegts, from 'a':\n  Duration: 00:00:39.29, start: 600.0\n  Program 1 \n  Stream #0:0[0x100]: Video: h264 (High), yuv420p(progressive), 1920x1080, 25 fps, 25 tbr, 90k tbn\n";
+        let good = "  Stream #0:1[0x1100](eng): Audio: ac3 (AC-3 / 0x332D4341), 48000 Hz, 5.1(side), fltp, 640 kb/s\n";
+        let heard = |lines: &str| {
+            let p = parse(&format!("{film}{lines}")).unwrap();
+            let sounds: Vec<usize> = p.audios().map(|s| s.index).collect();
+            (sounds, p.unreadable_sounds)
+        };
+        for bad in [
+            "mp3 (mp3float) ([6][0][0][0] / 0x0006), 0 channels, fltp, start 600.1",
+            "aac (SSR) ([15][0][0][0] / 0x000F), 7.1, fltp, start 600.000000",
+            "s302m (BSSD / 0x44535342), stereo, s32 (20 bit), 2304 kb/s, start 32171.7",
+            "ac4 (AC-4 / 0x342D4341), 0 channels",
+        ] {
+            let bad = format!("  Stream #0:2[0x1110]: Audio: {bad}\n");
+            assert_eq!(heard(&format!("{good}{bad}")), (vec![1], true), "{bad}");
+            assert_eq!(heard(&bad), (vec![], true), "{bad}");
+        }
+        assert_eq!(heard(good), (vec![1], false));
+        assert_eq!(heard(""), (vec![], false));
+        // Çin yayınının sesini (DRA) ffmpeg ses diye bile tanımaz.
+        let dra = "  Stream #0:2[0x1110]: Data: bin_data (DRA1 / 0x31415244), start 0.1\n";
+        assert_eq!(heard(dra), (vec![], true));
+        let klv = "  Stream #0:2[0x1110]: Data: klv (KLVA / 0x41564C4B), start 0.1\n";
+        assert_eq!(heard(klv), (vec![], false));
+    }
+
+    #[test]
+    fn numbers_and_starting_times() {
+        let p = parse(CHANNELS).unwrap();
+        let (v, a) = (p.video().unwrap(), p.audio().unwrap());
+        assert_eq!((v.id, a.id), (Some(0x8fd), Some(0x906)));
+        assert!(
+            (v.start - a.start - 0.171733).abs() < 1e-6,
+            "{} {}",
+            v.start,
+            a.start
+        );
+        assert!(lists(CHANNELS, 0x7d1) && !lists(CHANNELS, 0x7d2));
+        let v = parse(MP4).unwrap().video().unwrap().clone();
+        assert_eq!((v.id, v.start), (Some(1), 0.0));
+    }
+
+    #[test]
+    fn fields_drawn_in_turns_are_seen() {
+        let interlaced = |pix: &str| {
+            let s = format!("Input #0, mpegts, from 'a':\n  Stream #0:0: Video: h264 (Main), {pix}, 1920x1080 [SAR 1:1 DAR 16:9], 25 fps\n");
+            parse(&s).unwrap().video().unwrap().interlaced
+        };
+        for pix in [
+            "yuv420p(top first)",
+            "yuv420p(tv, bt709, top first)",
+            "yuv420p(tv, bt470bg, bottom first)",
+            "yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67, top coded first (swapped))",
+        ] {
+            assert!(interlaced(pix), "{pix}");
+        }
+        for pix in [
+            "yuv420p",
+            "yuv420p(progressive)",
+            "yuv420p(tv, bt709, progressive)",
+            "yuv420p(tv, bt709)",
+        ] {
+            assert!(!interlaced(pix), "{pix}");
+        }
     }
 
     #[test]

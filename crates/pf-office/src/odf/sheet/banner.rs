@@ -42,7 +42,7 @@ impl Band {
         let text = match (top, locale) {
             (true, _) => "\u{3}",
             (false, Locale::Tr) => "Sayfa \u{1}",
-            (false, Locale::En) => "Page \u{1}",
+            (false, Locale::En | Locale::Other(_)) => "Page \u{1}",
         };
         let mut font = (*looks.cell("Default").fonts[0]).clone();
         font.color = None;

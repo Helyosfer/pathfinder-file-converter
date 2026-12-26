@@ -122,13 +122,19 @@ describe('tabs', () => {
   );
 
   it('counts files per kind; unrecognised files only count in all', () => {
-    expect(tabCounts(mixed)).toEqual({ all: 6, image: 2, video: 2, audio: 1, pdf: 0, document: 0, gif: 0 });
+    expect(tabCounts(mixed)).toEqual({ all: 6, image: 2, video: 2, audio: 1, subtitle: 0, pdf: 0, document: 0, gif: 0 });
   });
 
   it('shows unrecognised files only in the all tab', () => {
     expect(inTab(mixed, 'image').map((i) => i.info.path)).toEqual(['a.png', 'c.png']);
     expect(inTab(mixed, 'all').map((i) => i.info.path)).toContain('x.xyz');
-    expect(['image', 'video', 'audio', 'pdf', 'document'].flatMap((k) => inTab(mixed, k as Kind))).toHaveLength(5);
+    expect(['image', 'video', 'audio', 'subtitle', 'pdf', 'document'].flatMap((k) => inTab(mixed, k as Kind))).toHaveLength(5);
+  });
+
+  it('keeps subtitles apart from documents and videos', () => {
+    const items = add(mixed, info('f.srt', ['vtt'], null, 'subtitle', 'srt'));
+    expect(inTab(items, 'subtitle').map((i) => i.info.path)).toEqual(['f.srt']);
+    expect(tabCounts(items)).toMatchObject({ all: 7, video: 2, subtitle: 1, document: 0 });
   });
 
   it('groups the all tab by kind in tab order, unrecognised last', () => {
@@ -159,6 +165,16 @@ describe('commonTargets', () => {
     const c = commonTargets(s);
     expect(c.map((t) => t.format)).toEqual(['webp', 'jpeg', 'pdf']);
     expect(c.every((t) => t.top)).toBe(true);
+  });
+
+  it('names a shared target plainly unless every file is written again in its own format', () => {
+    const old = (path: string) => ({
+      ...info(path, [], null, 'subtitle', 'srt'),
+      targets: [{ format: 'srt' as Format, label: 'SRT (UTF-8)', top: true }, ...sug(['vtt'])],
+    });
+    const names = (...infos: FileInfo[]) => commonTargets(add([], ...infos)).map((t) => t.label);
+    expect(names(old('a.srt'), old('b.srt'))).toEqual(['SRT (UTF-8)', 'VTT']);
+    expect(names(old('a.srt'), info('c.ass', ['srt', 'vtt'], null, 'subtitle', 'ass'))).toEqual(['SRT', 'VTT']);
   });
 
   it('skips files with errors or running jobs', () => {

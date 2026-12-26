@@ -2236,6 +2236,34 @@ fn a_chart_shows_its_numbers_below() {
     assert_eq!(draw(table, "bar").warnings, [Warning::Chart]);
 }
 
+/// Grafikteki sayılar slaydın dilinin ayırıcılarıyla yazılır.
+#[test]
+fn a_chart_writes_its_numbers_in_the_language_of_the_slide() {
+    let ser = r#"<c:ser><c:idx val="0"/><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>Ocak</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:formatCode>#,##0.0</c:formatCode><c:pt idx="0"><c:v>1234.5</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>"#;
+    let chart = format!(
+        r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/>{ser}<c:dLbls><c:showVal val="1"/></c:dLbls></c:barChart></c:plotArea></c:chart></c:chartSpace>"#
+    );
+    for (langs, number) in [
+        (&[][..], "1,234.5"),
+        (&["en-GB"], "1,234.5"),
+        (&["tr-TR"], "1.234,5"),
+        (&["en-US", "de-DE"], "1.234,5"),
+        (&["de-CH"], "1’234.5"),
+    ] {
+        let words = |l: &&str| {
+            let run = format!(r#"<a:p><a:r><a:rPr lang="{l}"/><a:t>x</a:t></a:r></a:p>"#);
+            text_box(AT, "", &run)
+        };
+        let words: String = langs.iter().map(words).collect();
+        let frame = graphic(AT, r#"<c:chart xmlns:c="c" r:id="c1"/>"#);
+        let mut deck = Deck::of(&(words + &frame));
+        deck.rels = vec![("c1", "chart", "../charts/chart1.xml", false)];
+        deck.more = vec![("ppt/charts/chart1.xml", chart.clone())];
+        let d = deck.raw();
+        assert!(d.texts().contains(&number), "{langs:?}: {:?}", d.texts());
+    }
+}
+
 /// Grafik kendi renk eşlemesiyle, resimli zeminiyle ve üstüne çizilmiş şekillerle görünür.
 #[test]
 fn a_chart_brings_its_colours_ground_and_shapes() {

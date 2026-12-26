@@ -58,31 +58,37 @@ PDF satırındaki **Sayfalar** düğmesi bütün sayfaları gösterir. Tıklayar
 
 ![Küçült menüsü: 1, 2 ve 5 MB düğmeleri ve başka boyut alanı](screenshots/size-tr.png)
 
-## 10. Görünüşü seçin
+## 10. Altyazıları çevirin
+
+Altyazı dosyaları birbirine ve düz metne çevrilir. Süreleri yazılı bir metinden de, örneğin bir YouTube dökümünden, altyazı yapabilirsiniz. Harfleri bozuk görünen eski altyazılarda dosyanın kendi biçiminde bir düğme çıkar, örneğin **SRT (UTF-8)**; aynı altyazıyı doğru harflerle yeniden yazar.
+
+![Eski bir film altyazısının yanında SRT (UTF-8) düğmesi; video dökümü ve ASS dosyası SRT olmuş](screenshots/subtitles-tr.png)
+
+## 11. Görünüşü seçin
 
 **Ayarlar → Arayüz** bölümünde üç görünüş var: **Klasör**, **Kadran** ve **Sade**. Değişiklik hemen uygulanır.
 
 ![Aynı pencere üç görünüşte](screenshots/looks-tr.png)
 
-## 11. Dil, sekmeler ve kayıt yeri
+## 12. Dil, sekmeler ve kayıt yeri
 
 Aynı panelde dili değiştirebilir, kategori sekmelerini kapatabilir ve dosyaların kaynağın yanına mı yoksa hep aynı klasöre mi kaydedileceğini seçebilirsiniz. **Küçük resimleri göster** başlangıçta kapalıdır; açarsanız fotoğraf ve videolar için önizleme oluşturulur.
 
 ![Ayarlar: dil, arayüz, sekmeler, küçük resimler, kayıt yeri](screenshots/settings-tr.png)
 
-## 12. Performans ve gizlilik
+## 13. Performans ve gizlilik
 
 Performans düzeyi aynı anda kaç işin çalışacağını belirler. Uygun bir ekran kartı varsa video kodlamada kullanılabilir. **Gelişmiş mod** aynı anda çalışacak iş sayısını ve küçültmenin arama süresini elle ayarlamanızı sağlar. **Konum ve cihaz bilgilerini çıktıya aktar** seçeneği başlangıçta kapalıdır.
 
 ![Ayarlar: performans, ekran kartı ve gelişmiş mod](screenshots/advanced-tr.png)
 
-## 13. Tekrarlanan işleri kaydedin
+## 14. Tekrarlanan işleri kaydedin
 
 **Profil ekle** ile her dosya türü için bir hedef biçim, isteğe bağlı bir boyut sınırı ve kayıt yeri belirleyin. Profili pencerenin üstünden seçip tek tıkla uygulayın.
 
 ![İki profil: Telefon için ve Arşiv](screenshots/profiles-tr.png)
 
-## 14. Sürüm ve destek
+## 15. Sürüm ve destek
 
 **Hakkında ve destek** bölümünde uygulamanın sürümü ve lisanslar bulunur. Bağlantılar yalnızca tıkladığınızda tarayıcıda açılır. Hata bildirirken kişisel dosya ya da dosya yolu paylaşmayın.
 

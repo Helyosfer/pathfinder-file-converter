@@ -1152,8 +1152,10 @@ def generate_markdown() -> str:
     lines.append("|---|---:|---|---|")
     lines.append(f"| 1. Ana uygulamaya statik bağlanan Rust/yerel kod | {len(static_rust)} | `.tar.gz`, `AppImage`, `.deb` | `cargo tree --target {TARGET_TRIPLE} -e normal` (proc-macro hariç) |")
     lines.append(f"| 2. Tauri arayüzüne gömülen JS/CSS/fontlar | {len(bundled_npm)} | `.tar.gz`, `AppImage`, `.deb` | React, React DOM, IBM Plex Sans (OFL-1.1), i18next, Tauri API |")
-    ff_patches = len(list((ROOT / "scripts/ffmpeg/patches").glob("*.patch")))
-    lines.append(f"| 3. Ayrı yan ikili `pf-ffmpeg` bileşenleri | {len(ff_bundled)} | `.tar.gz`, `AppImage`, `.deb` | FFmpeg 9.1 (LGPL-2.1+), henüz sürüme girmemiş {ff_patches} upstream düzeltmesiyle (`scripts/ffmpeg/patches`) + statik kodlayıcı/çözücüler |")
+    patches = [p.read_text(encoding="utf-8") for p in (ROOT / "scripts/ffmpeg/patches").glob("*.patch")]
+    ff_patches = sum(p.startswith("From ") for p in patches)
+    ff_own = len(patches) - ff_patches
+    lines.append(f"| 3. Ayrı yan ikili `pf-ffmpeg` bileşenleri | {len(ff_bundled)} | `.tar.gz`, `AppImage`, `.deb` | FFmpeg 9.1 (LGPL-2.1+), henüz sürüme girmemiş {ff_patches} upstream düzeltmesi ve {ff_own} kendi ekimizle (`scripts/ffmpeg/patches`) + statik kodlayıcı/çözücüler |")
     lines.append("| 4. Ayrı yüklenen `libmp3lame.so.0` | 1 | `.tar.gz`, `AppImage`, `.deb` | Yamasız LAME 4.1 (LGPL-2.0+), `dlopen` ile dinamik yüklenir |")
     lines.append(f"| 5. AppImage çalışma zamanı ve statik kütüphaneleri | {len(APPIMAGE_LICENSE_FILES)} | Yalnızca `AppImage` | `type2-runtime` {APPIMAGE_RUNTIME_TAG} + musl, libfuse 3.15.0 (LGPL-2.1), squashfuse, zstd, zlib, mimalloc |")
     lines.append(f"| 6. Yalnızca derleme/test/diğer hedef araçları | {len(cargo_build) + len(npm_build) + len(ff_build)} | Dağıtılmaz | proc-macro, build/dev crate'ler, npm devDependencies (`lightningcss` vb.), `meson`/`ninja` |")
